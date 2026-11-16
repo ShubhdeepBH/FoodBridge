@@ -220,7 +220,7 @@ For example, with VS Code Live Server:
 
 2\. Open `index.html`.
 
-3\. Start Live Server.
+3\. Start Live Server..
 
 4\. Open the generated localhost URL in the browser.
 
