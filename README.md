@@ -14,7 +14,7 @@ The goal of FoodBridge is to provide a simple platform where:
 
 
 
-\- Donors can list surplus food.
+\- Donors can list surplus food.   .
 
 \- NGOs can browse available food donations.
 
