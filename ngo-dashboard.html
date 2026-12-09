@@ -14,14 +14,27 @@
     <!-- Inline security redirection guard to prevent unauthenticated flashing -->
     <script>
       (function () {
+        const allowedRoles = ["donor", "ngo", "admin"];
         const userJson = sessionStorage.getItem("currentUser");
         if (!userJson) {
           window.location.replace("login.html");
-        } else {
+          return;
+        }
+        try {
           const user = JSON.parse(userJson);
+          if (!user || typeof user !== "object" || Array.isArray(user) || !allowedRoles.includes(user.role)) {
+            sessionStorage.removeItem("currentUser");
+            sessionStorage.removeItem("authToken");
+            window.location.replace("login.html");
+            return;
+          }
           if (user.role !== "ngo") {
             window.location.replace(user.role + "-dashboard.html");
           }
+        } catch (err) {
+          sessionStorage.removeItem("currentUser");
+          sessionStorage.removeItem("authToken");
+          window.location.replace("login.html");
         }
       })();
     </script>
@@ -160,7 +173,7 @@
           <!-- Upcoming Pickups Feed -->
           <section>
             <div class="db-section-header">
-              <h2 class="db-section-title">Upcoming Pickups</h2>
+              <h2 class="db-section-title" style="display: flex; align-items: center; gap: 8px;">Upcoming Pickups <span class="status-chip status-chip--available" id="ngoActivePickupsCount">0</span></h2>
               <button class="stitch-profile" type="button" aria-label="Notifications" onclick="alert('You have 2 pending pickup requests awaiting confirmation.');" style="background: var(--color-surface-high); color: var(--color-text); border: 0; width: 32px; height: 32px;">
                 <span class="material-symbols-outlined" style="font-size: 18px;" aria-hidden="true">notifications</span>
               </button>
@@ -200,7 +213,7 @@
           <span class="material-symbols-outlined" aria-hidden="true">volunteer_activism</span>
           <span>Donate</span>
         </a>
-        <a class="stitch-bottom-nav__item" href="my-requests.html">
+        <a class="stitch-bottom-nav__item" href="my-requests.html" onclick="alert('Requests history will be implemented in the next module.'); return false;">
           <span class="material-symbols-outlined" aria-hidden="true">handshake</span>
           <span>Requests</span>
         </a>

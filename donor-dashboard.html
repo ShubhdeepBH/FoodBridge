@@ -14,14 +14,27 @@
     <!-- Inline security redirection guard to prevent unauthenticated flashing -->
     <script>
       (function () {
+        const allowedRoles = ["donor", "ngo", "admin"];
         const userJson = sessionStorage.getItem("currentUser");
         if (!userJson) {
           window.location.replace("login.html");
-        } else {
+          return;
+        }
+        try {
           const user = JSON.parse(userJson);
+          if (!user || typeof user !== "object" || Array.isArray(user) || !allowedRoles.includes(user.role)) {
+            sessionStorage.removeItem("currentUser");
+            sessionStorage.removeItem("authToken");
+            window.location.replace("login.html");
+            return;
+          }
           if (user.role !== "donor") {
             window.location.replace(user.role + "-dashboard.html");
           }
+        } catch (err) {
+          sessionStorage.removeItem("currentUser");
+          sessionStorage.removeItem("authToken");
+          window.location.replace("login.html");
         }
       })();
     </script>

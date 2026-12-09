@@ -14,8 +14,22 @@
     <!-- Inline security redirection guard to prevent unauthenticated flashing -->
     <script>
       (function () {
+        const allowedRoles = ["donor", "ngo", "admin"];
         const userJson = sessionStorage.getItem("currentUser");
         if (!userJson) {
+          window.location.replace("login.html");
+          return;
+        }
+        try {
+          const user = JSON.parse(userJson);
+          if (!user || typeof user !== "object" || Array.isArray(user) || !allowedRoles.includes(user.role)) {
+            sessionStorage.removeItem("currentUser");
+            sessionStorage.removeItem("authToken");
+            window.location.replace("login.html");
+          }
+        } catch (err) {
+          sessionStorage.removeItem("currentUser");
+          sessionStorage.removeItem("authToken");
           window.location.replace("login.html");
         }
       })();
@@ -132,6 +146,61 @@
             dairy: "egg"
           };
 
+          const statusConfig = {
+            available: { className: "status-chip--available", label: "Available" },
+            requested: { className: "status-chip--requested", label: "Requested" },
+            completed: { className: "status-chip--urgent", label: "Completed" },
+            cancelled: { className: "status-chip--error", label: "Cancelled" }
+          };
+
+          const normalizedStatus = String(item.status || "available").toLowerCase().trim();
+          window.currentRenderedDonationStatus = normalizedStatus;
+          const currentStatus = Object.prototype.hasOwnProperty.call(statusConfig, normalizedStatus)
+            ? statusConfig[normalizedStatus]
+            : { className: "status-chip--available", label: escapeHtml(item.status || "Available") };
+
+          const currentUser = typeof getCurrentUser === "function" ? getCurrentUser() : null;
+          const userRole = currentUser && currentUser.role ? currentUser.role : "";
+
+          let actionBarHtml = `
+            <button class="login-submit-btn" type="button" onclick="goBackToFeed()" style="margin: 0;">
+              <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+              <span>Back to Browse Feed</span>
+            </button>
+          `;
+
+          if (userRole === "ngo") {
+            if (normalizedStatus === "available") {
+              actionBarHtml = `
+                <button class="login-submit-btn" id="confirmRequestBtn" type="button" onclick="handleConfirmRequest()" style="margin: 0;">
+                  <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                  <span>Confirm Request</span>
+                </button>
+              `;
+            } else {
+              actionBarHtml = `
+                <button class="login-submit-btn" id="confirmRequestBtn" type="button" disabled style="margin: 0; opacity: 0.6; cursor: not-allowed;">
+                  <span class="material-symbols-outlined" aria-hidden="true">block</span>
+                  <span>Not Available (${currentStatus.label})</span>
+                </button>
+              `;
+            }
+          } else if (userRole === "donor") {
+            actionBarHtml = `
+              <button class="login-submit-btn" type="button" onclick="window.location.href='donor-dashboard.html'" style="margin: 0;">
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+                <span>Back to Donor Dashboard</span>
+              </button>
+            `;
+          } else if (userRole === "admin") {
+            actionBarHtml = `
+              <button class="login-submit-btn" type="button" onclick="window.location.href='admin-dashboard.html'" style="margin: 0;">
+                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+                <span>Back to Admin Console</span>
+              </button>
+            `;
+          }
+
           // Format relative time left
           const expiryDate = item.expiry ? new Date(item.expiry) : null;
           const timeDiff = expiryDate ? (expiryDate - new Date()) : -1;
@@ -174,7 +243,10 @@
               <section class="details-info-grid">
                 <!-- Title and Quantity -->
                 <div>
-                  <h1 class="db-welcome-card__title" style="font-size: 26px; line-height: 1.25; margin-bottom: 8px;">${escapeHtml(item.title || '')}</h1>
+                  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px;">
+                    <h1 class="db-welcome-card__title" style="font-size: 26px; line-height: 1.25; margin: 0;">${escapeHtml(item.title || '')}</h1>
+                    <span class="status-chip ${currentStatus.className}">${currentStatus.label}</span>
+                  </div>
                   <p style="margin: 0; font-size: 16px; font-weight: 600; color: var(--color-primary-deep); display: flex; align-items: center; gap: 6px;">
                     <span class="material-symbols-outlined" style="font-size: 20px;">scale</span>
                     <span>${escapeHtml(item.quantity || '')} Total Quantity</span>
@@ -232,10 +304,7 @@
             <!-- Fixed Bottom Action Bar -->
             <div class="fixed-bottom-bar">
               <div class="fixed-bottom-bar__inner">
-                <button class="login-submit-btn" id="confirmRequestBtn" type="button" onclick="handleConfirmRequest()" style="margin: 0;">
-                  <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
-                  <span>Confirm Request</span>
-                </button>
+                ${actionBarHtml}
               </div>
             </div>
           `;
@@ -379,6 +448,15 @@
        * Click callback handler for request button
        */
       function handleConfirmRequest() {
+        const user = typeof getCurrentUser === "function" ? getCurrentUser() : null;
+        if (!user || user.role !== "ngo") {
+          alert("Only NGO accounts can claim donations.");
+          return;
+        }
+        if (window.currentRenderedDonationStatus && window.currentRenderedDonationStatus !== "available") {
+          alert("This donation is no longer available to claim.");
+          return;
+        }
         alert("Donation claiming and NGO Requests histories will be implemented in the next module.");
       }
     </script>

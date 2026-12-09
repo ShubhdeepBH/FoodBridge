@@ -60,6 +60,39 @@ app.get("/api/health", (req, res) => {
 app.use("/api/donations", donationRoutes);
 app.use("/api/auth", authRoutes);
 
+// 404 Not Found handler for unmatched routes
+app.use((req, res) => {
+  res.status(404).json({
+    message: `Route not found: ${req.method} ${req.originalUrl}`
+  });
+});
+
+// Global error handling middleware (prevents HTML stack traces on malformed JSON or server errors)
+app.use((err, req, res, next) => {
+  if (err && err.type === "entity.parse.failed") {
+    return res.status(400).json({
+      message: "Invalid JSON payload in request body"
+    });
+  }
+
+  const statusCode = (err && Number.isInteger(err.statusCode))
+    ? err.statusCode
+    : (err && Number.isInteger(err.status))
+      ? err.status
+      : 500;
+
+  if (statusCode >= 500) {
+    console.error("Unhandled server error:", err && err.message ? err.message : err);
+    return res.status(500).json({
+      message: "Internal server error. Please try again later."
+    });
+  }
+
+  return res.status(statusCode).json({
+    message: (err && err.message) ? err.message : "Request failed"
+  });
+});
+
 // 6. Connect Database & Start HTTP Server
 const PORT = process.env.PORT || 5000;
 
