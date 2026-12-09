@@ -19,6 +19,7 @@ const cors = require("cors");
 const connectDB = require("./config/db");
 const donationRoutes = require("./routes/donationRoutes");
 const authRoutes = require("./routes/authRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 
 // 3. Initialize the Express application
 const app = express();
@@ -41,7 +42,8 @@ app.get("/", (req, res) => {
     endpoints: {
       health: "/api/health",
       donations: "/api/donations",
-      auth: "/api/auth"
+      auth: "/api/auth",
+      admin: "/api/admin"
     }
   });
 });
@@ -59,6 +61,7 @@ app.get("/api/health", (req, res) => {
 // Mount resource routes
 app.use("/api/donations", donationRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/admin", adminRoutes);
 
 // 404 Not Found handler for unmatched routes
 app.use((req, res) => {

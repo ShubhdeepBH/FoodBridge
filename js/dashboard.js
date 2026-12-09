@@ -73,14 +73,6 @@
     }
   ];
 
-  const demoUsers = [
-    { name: "Raj Hotel", email: "donor@foodbridge.com", role: "donor" },
-    { name: "Gourmet Garden", email: "gourmet@foodbridge.com", role: "donor" },
-    { name: "Hope Foundation", email: "ngo@foodbridge.com", role: "ngo" },
-    { name: "City Hope Shelter", email: "cityhope@foodbridge.com", role: "ngo" },
-    { name: "FoodBridge Admin", email: "admin@foodbridge.com", role: "admin" }
-  ];
-
   /**
    * Safely escapes HTML entities to prevent XSS injection.
    * @param {*} value
@@ -175,9 +167,137 @@
     }
   }
 
+  let adminDonationsCache = [];
+  let adminUsersCache = [];
+  let adminStatsCache = null;
+  let adminStatusFilter = "all";
+
+  /**
+   * Sends an authenticated GET request to an admin API endpoint.
+   * @param {string} endpointPath
+   * @returns {Promise<{ok: boolean, status: number, data?: *, message?: string}>}
+   */
+  async function fetchAdminEndpoint(endpointPath) {
+    const token = (typeof getAuthToken === "function")
+      ? getAuthToken()
+      : (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("authToken") : null);
+
+    if (!token || typeof token !== "string" || !token.trim()) {
+      return {
+        ok: false,
+        status: 401,
+        message: "Admin authentication token missing. Please sign in as an administrator."
+      };
+    }
+
+    const baseUrl = (typeof API_BASE_URL !== "undefined")
+      ? API_BASE_URL
+      : (typeof window !== "undefined" && window.API_BASE_URL)
+        ? window.API_BASE_URL
+        : "http://localhost:5000/api";
+
+    try {
+      const response = await fetch(`${baseUrl}${endpointPath}`, {
+        method: "GET",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token.trim()}`
+        }
+      });
+
+      let data = null;
+      try {
+        data = await response.json();
+      } catch (parseErr) {
+        data = null;
+      }
+
+      if (response.ok) {
+        return { ok: true, status: response.status, data };
+      }
+
+      return {
+        ok: false,
+        status: response.status,
+        message: (data && data.message) ? data.message : `Admin request failed (HTTP ${response.status}).`
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        status: 0,
+        message: "Unable to connect to the backend server. Please make sure it is running."
+      };
+    }
+  }
+
+  function showAdminError(message) {
+    const banner = document.getElementById("adminErrorBanner");
+    const textEl = document.getElementById("adminErrorText");
+    if (textEl) textEl.textContent = message;
+    if (banner) banner.style.display = "flex";
+  }
+
+  function hideAdminError() {
+    const banner = document.getElementById("adminErrorBanner");
+    if (banner) banner.style.display = "none";
+  }
+
+  function renderAdminFailureState(message) {
+    const tableBody = document.getElementById("adminRecentTableBody");
+    if (tableBody) {
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="4" style="text-align: center; color: var(--color-red-deep); padding: var(--space-5);">
+            ${escapeHtml(message)}
+          </td>
+        </tr>
+      `;
+    }
+    const donorsList = document.getElementById("adminDonorsGrid");
+    const ngosList = document.getElementById("adminNgosGrid");
+    const emptyMarkup = `
+      <div class="empty-state">
+        <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">cloud_off</span>
+        <h3 class="empty-state__title">Unavailable</h3>
+        <p class="empty-state__body">${escapeHtml(message)}</p>
+      </div>
+    `;
+    if (donorsList) donorsList.innerHTML = emptyMarkup;
+    if (ngosList) ngosList.innerHTML = emptyMarkup;
+  }
+
+  function bindAdminFilterButtons() {
+    const filterMap = {
+      all: document.getElementById("adminFilterAll"),
+      available: document.getElementById("adminFilterAvailable"),
+      requested: document.getElementById("adminFilterRequested"),
+      completed: document.getElementById("adminFilterCompleted"),
+      cancelled: document.getElementById("adminFilterCancelled")
+    };
+
+    Object.keys(filterMap).forEach(function (statusKey) {
+      const btn = filterMap[statusKey];
+      if (!btn || btn.dataset.boundAdminFilter) return;
+      btn.dataset.boundAdminFilter = "true";
+
+      btn.addEventListener("click", function () {
+        Object.keys(filterMap).forEach(function (k) {
+          if (filterMap[k]) {
+            filterMap[k].classList.remove("filter-pill--active");
+            filterMap[k].setAttribute("aria-selected", "false");
+          }
+        });
+        btn.classList.add("filter-pill--active");
+        btn.setAttribute("aria-selected", "true");
+        adminStatusFilter = statusKey;
+        renderAdminDashboard(adminDonationsCache, adminUsersCache, adminStatsCache, adminStatusFilter);
+      });
+    });
+  }
+
   /**
    * Initializes the active dashboard layout based on global DOM identifiers.
-   * Asynchronously fetches live backend donations with cache fallback.
+   * Asynchronously fetches live backend donations (and admin oversight data) with appropriate fallbacks.
    */
   async function initDashboard() {
     // Setup logout handler
@@ -202,7 +322,44 @@
           greetingElement.textContent = "Welcome back, " + currentUser.name + "!";
         }
 
-        // Fetch fresh donations from backend API with fallback to localStorage / demo data
+        if (isAdmin) {
+          hideAdminError();
+          bindAdminFilterButtons();
+
+          if (currentUser.role !== "admin") {
+            const msg = "Access denied. Admin privileges required.";
+            showAdminError(msg);
+            renderAdminFailureState(msg);
+            return;
+          }
+
+          const [statsRes, usersRes, donationsRes] = await Promise.all([
+            fetchAdminEndpoint("/admin/stats"),
+            fetchAdminEndpoint("/admin/users"),
+            fetchAdminEndpoint("/admin/donations")
+          ]);
+
+          const failedRes = !statsRes.ok ? statsRes : (!usersRes.ok ? usersRes : (!donationsRes.ok ? donationsRes : null));
+          if (failedRes) {
+            const errMsg = failedRes.message || "Failed to load admin oversight data.";
+            showAdminError(errMsg);
+            renderAdminFailureState(errMsg);
+            return;
+          }
+
+          adminStatsCache = statsRes.data;
+          adminUsersCache = Array.isArray(usersRes.data) ? usersRes.data : [];
+          adminDonationsCache = Array.isArray(donationsRes.data)
+            ? donationsRes.data.map(function (d) {
+              return (typeof normalizeDonation === "function") ? normalizeDonation(d) : d;
+            })
+            : [];
+
+          renderAdminDashboard(adminDonationsCache, adminUsersCache, adminStatsCache, adminStatusFilter);
+          return;
+        }
+
+        // Fetch fresh donations from backend API for Donor / NGO dashboards with cache fallback
         let allDonations = [];
         try {
           if (typeof fetchDonations === "function") {
@@ -222,8 +379,6 @@
           renderDonorDashboard(currentUser.id, allDonations);
         } else if (isNgo) {
           renderNgoDashboard(allDonations, currentUser.id);
-        } else if (isAdmin) {
-          renderAdminDashboard(allDonations);
         }
       }
     }
@@ -537,121 +692,161 @@
   }
 
   /**
-   * Render overview statistics and logging feeds for Admins
-   * @param {Array} [donationsList]
+   * Renders a directory grid of users (Donors or NGOs) using safe fields only.
+   * @param {HTMLElement|null} container
+   * @param {Array} users
+   * @param {string} iconName
+   * @param {string} emptyLabel
    */
-  function renderAdminDashboard(donationsList) {
-    const allDonations = Array.isArray(donationsList)
-      ? donationsList
-      : ((typeof getDonations === "function") ? getDonations() : demoDonations);
+  function renderUserEntityGrid(container, users, iconName, emptyLabel) {
+    if (!container) return;
+    container.innerHTML = "";
 
-    // 1. Calculate general overview parameters using ES6/Array iteration
-    const totalDonations = allDonations.length;
-    
-    const activeDonations = allDonations.filter(function (don) {
-      return don && (don.status === "available" || don.status === "requested");
-    }).length;
-    
-    const completedDonations = allDonations.filter(function (don) {
-      return don && don.status === "completed";
-    }).length;
+    if (!Array.isArray(users) || users.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">${iconName}</span>
+          <h3 class="empty-state__title">${escapeHtml(emptyLabel)}</h3>
+          <p class="empty-state__body">No registered accounts found in this category.</p>
+        </div>
+      `;
+      return;
+    }
 
-    const donorUsers = demoUsers.filter(function (u) { return u.role === "donor"; });
-    const ngoUsers = demoUsers.filter(function (u) { return u.role === "ngo"; });
+    users.forEach(function (u) {
+      if (!u) return;
+      const card = document.createElement("div");
+      card.className = "db-entity-card";
+      const metaDetails = u.phone ? `${u.email || ""} • ${u.phone}` : (u.email || "");
+      card.innerHTML = `
+        <div class="db-entity-card__avatar">
+          <span class="material-symbols-outlined">${iconName}</span>
+        </div>
+        <div>
+          <h4 class="db-entity-card__name">${escapeHtml(u.name || '')}</h4>
+          <p class="db-entity-card__email">${escapeHtml(metaDetails)}</p>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+  }
 
-    // Render stats
-    const elTotal = document.getElementById("adminStatTotal");
-    const elActive = document.getElementById("adminStatActive");
-    const elCompleted = document.getElementById("adminStatCompleted");
-    const elDonors = document.getElementById("adminStatDonors");
-    const elNgos = document.getElementById("adminStatNgos");
+  /**
+   * Render overview statistics, filterable donations table, and user directories for Admins.
+   * @param {Array} [donationsList]
+   * @param {Array} [usersList]
+   * @param {Object} [statsData]
+   * @param {string} [statusFilter]
+   */
+  function renderAdminDashboard(donationsList, usersList, statsData, statusFilter) {
+    const allDonations = Array.isArray(donationsList) ? donationsList : [];
+    const allUsers = Array.isArray(usersList) ? usersList : [];
+    const activeFilter = (typeof statusFilter === "string" && statusFilter.trim())
+      ? statusFilter.toLowerCase().trim()
+      : "all";
 
-    if (elTotal) elTotal.textContent = totalDonations;
-    if (elActive) elActive.textContent = activeDonations;
-    if (elCompleted) elCompleted.textContent = completedDonations;
-    if (elDonors) elDonors.textContent = donorUsers.length;
-    if (elNgos) elNgos.textContent = ngoUsers.length;
+    const donorUsers = allUsers.filter(function (u) { return u && u.role === "donor"; });
+    const ngoUsers = allUsers.filter(function (u) { return u && u.role === "ngo"; });
 
-    // 2. Populate recent listing activities table
+    // Compute counts from backend stats object when available, or fall back to passed arrays
+    const userStats = (statsData && statsData.users) ? statsData.users : {
+      total: allUsers.length,
+      donors: donorUsers.length,
+      ngos: ngoUsers.length
+    };
+
+    const donationStats = (statsData && statsData.donations) ? statsData.donations : {
+      total: allDonations.length,
+      available: allDonations.filter(function (d) { return d && d.status === "available"; }).length,
+      requested: allDonations.filter(function (d) { return d && d.status === "requested"; }).length,
+      completed: allDonations.filter(function (d) { return d && d.status === "completed"; }).length,
+      cancelled: allDonations.filter(function (d) { return d && d.status === "cancelled"; }).length
+    };
+
+    // Render all 8 statistics
+    const statBindings = [
+      ["adminStatTotalUsers", userStats.total],
+      ["adminStatDonors", userStats.donors],
+      ["adminStatNgos", userStats.ngos],
+      ["adminStatTotal", donationStats.total],
+      ["adminStatAvailable", donationStats.available],
+      ["adminStatRequested", donationStats.requested],
+      ["adminStatCompleted", donationStats.completed],
+      ["adminStatCancelled", donationStats.cancelled]
+    ];
+
+    statBindings.forEach(function (pair) {
+      const el = document.getElementById(pair[0]);
+      if (el) el.textContent = Number(pair[1] || 0);
+    });
+
+    // Populate filtered platform donations table
     const tableBody = document.getElementById("adminRecentTableBody");
     if (tableBody) {
       tableBody.innerHTML = "";
-      
-      allDonations.forEach(function (don) {
-        if (!don) return;
-        const row = document.createElement("tr");
-        
-        let badgeClass = "status-chip--available";
-        let labelText = "Available";
-        
-        if (don.status === "requested") {
-          badgeClass = "status-chip--requested";
-          labelText = "Requested";
-        } else if (don.status === "completed") {
-          badgeClass = "status-chip--urgent";
-          labelText = "Completed";
-        } else if (don.status === "cancelled") {
-          badgeClass = "status-chip--error";
-          labelText = "Cancelled";
-        }
 
-        const itemId = don.id || don._id;
-        row.style.cursor = "pointer";
-        row.addEventListener("click", function () {
-          if (itemId) {
-            window.location.href = "donation-details.html?id=" + encodeURIComponent(itemId);
+      const filteredDonations = allDonations.filter(function (don) {
+        if (!don) return false;
+        if (activeFilter === "all") return true;
+        return String(don.status || "").toLowerCase().trim() === activeFilter;
+      });
+
+      if (filteredDonations.length === 0) {
+        const emptyRow = document.createElement("tr");
+        emptyRow.innerHTML = `
+          <td colspan="4" style="text-align: center; color: var(--color-text-muted); padding: var(--space-5);">
+            No donations found for the selected filter.
+          </td>
+        `;
+        tableBody.appendChild(emptyRow);
+      } else {
+        filteredDonations.forEach(function (don) {
+          const row = document.createElement("tr");
+          const statusKey = String(don.status || "available").toLowerCase().trim();
+
+          let badgeClass = "status-chip--available";
+          let labelText = "Available";
+
+          if (statusKey === "requested") {
+            badgeClass = "status-chip--requested";
+            labelText = "Requested";
+          } else if (statusKey === "completed") {
+            badgeClass = "status-chip--urgent";
+            labelText = "Completed";
+          } else if (statusKey === "cancelled") {
+            badgeClass = "status-chip--error";
+            labelText = "Cancelled";
           }
+
+          const itemId = don.id || don._id;
+          row.style.cursor = "pointer";
+          row.addEventListener("click", function () {
+            if (itemId) {
+              window.location.href = "donation-details.html?id=" + encodeURIComponent(itemId);
+            }
+          });
+
+          const donorDisplay = don.donorName || (don.donor && don.donor.name) || "Anonymous";
+          const claimedDisplay = don.claimedByName || (don.claimedBy && don.claimedBy.name) || "—";
+          const subMeta = [don.quantity, don.category].filter(Boolean).join(" • ");
+
+          row.innerHTML = `
+            <td>
+              <strong>${escapeHtml(don.title || '')}</strong>
+              ${subMeta ? `<div style="font-size: 11px; color: var(--color-text-muted);">${escapeHtml(subMeta)}</div>` : ''}
+            </td>
+            <td>${escapeHtml(donorDisplay)}</td>
+            <td>${escapeHtml(claimedDisplay)}</td>
+            <td><span class="status-chip ${badgeClass}">${labelText}</span></td>
+          `;
+          tableBody.appendChild(row);
         });
-
-        row.innerHTML = `
-          <td><strong>${escapeHtml(don.title || '')}</strong></td>
-          <td>${escapeHtml(don.donorName || 'Anonymous')}</td>
-          <td>${escapeHtml(don.category || 'Other')}</td>
-          <td><span class="status-chip ${badgeClass}">${labelText}</span></td>
-        `;
-        tableBody.appendChild(row);
-      });
+      }
     }
 
-    // 3. Populate entity list grids
-    const donorsList = document.getElementById("adminDonorsGrid");
-    const ngosList = document.getElementById("adminNgosGrid");
-
-    if (donorsList) {
-      donorsList.innerHTML = "";
-      donorUsers.forEach(function (u) {
-        const donorCard = document.createElement("div");
-        donorCard.className = "db-entity-card";
-        donorCard.innerHTML = `
-          <div class="db-entity-card__avatar">
-            <span class="material-symbols-outlined">storefront</span>
-          </div>
-          <div>
-            <h4 class="db-entity-card__name">${escapeHtml(u.name || '')}</h4>
-            <p class="db-entity-card__email">${escapeHtml(u.email || '')}</p>
-          </div>
-        `;
-        donorsList.appendChild(donorCard);
-      });
-    }
-
-    if (ngosList) {
-      ngosList.innerHTML = "";
-      ngoUsers.forEach(function (u) {
-        const ngoCard = document.createElement("div");
-        ngoCard.className = "db-entity-card";
-        ngoCard.innerHTML = `
-          <div class="db-entity-card__avatar">
-            <span class="material-symbols-outlined">favorite</span>
-          </div>
-          <div>
-            <h4 class="db-entity-card__name">${escapeHtml(u.name || '')}</h4>
-            <p class="db-entity-card__email">${escapeHtml(u.email || '')}</p>
-          </div>
-        `;
-        ngosList.appendChild(ngoCard);
-      });
-    }
+    // Populate user entity grids from real API data
+    renderUserEntityGrid(document.getElementById("adminDonorsGrid"), donorUsers, "storefront", "No Registered Donors");
+    renderUserEntityGrid(document.getElementById("adminNgosGrid"), ngoUsers, "favorite", "No Registered NGOs");
   }
 
   /**

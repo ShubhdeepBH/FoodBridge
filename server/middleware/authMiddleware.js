@@ -86,6 +86,24 @@ const protect = (req, res, next) => {
   }
 };
 
+/**
+ * Middleware factory enforcing Role-Based Access Control (RBAC).
+ * Must be placed after `protect` middleware so `req.user` is populated.
+ *
+ * @param {...string} allowedRoles - Permitted roles (e.g. 'admin', 'donor', 'ngo')
+ */
+const authorizeRoles = (...allowedRoles) => {
+  return (req, res, next) => {
+    if (!req.user || typeof req.user.role !== "string" || !allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        message: "Access forbidden. Insufficient permissions"
+      });
+    }
+    next();
+  };
+};
+
 module.exports = {
-  protect
+  protect,
+  authorizeRoles
 };

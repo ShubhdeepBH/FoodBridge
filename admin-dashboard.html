@@ -83,35 +83,21 @@
             <p style="margin: 4px 0 0; color: var(--color-text-muted); font-size: 15px;">Monitoring overall surplus rescues and platform traffic logs.</p>
           </section>
 
-          <!-- Admin statistics cards (Standard 2 column with compact metrics) -->
+          <!-- Admin Oversight Error Banner -->
+          <div class="db-notice-banner" id="adminErrorBanner" role="alert" style="display: none; background: var(--color-red-soft); color: var(--color-red-deep); border-color: rgba(186, 26, 26, 0.2);">
+            <span class="material-symbols-outlined" aria-hidden="true">error</span>
+            <span id="adminErrorText"></span>
+          </div>
+
+          <!-- Admin statistics cards (8 real platform metrics) -->
           <section class="db-stats-grid" aria-label="System stats logs">
             <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
               <div class="stat-card__icon" style="background: var(--color-surface-low);">
-                <span class="material-symbols-outlined" aria-hidden="true">analytics</span>
+                <span class="material-symbols-outlined" aria-hidden="true">group</span>
               </div>
               <div>
-                <strong id="adminStatTotal">0</strong>
-                <span style="font-size: 11px;">Total Listings</span>
-              </div>
-            </div>
-
-            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
-              <div class="stat-card__icon" style="background: var(--color-primary-soft);">
-                <span class="material-symbols-outlined" style="color: var(--color-primary);" aria-hidden="true">hourglass_empty</span>
-              </div>
-              <div>
-                <strong id="adminStatActive" style="color: var(--color-primary);">0</strong>
-                <span style="font-size: 11px;">Active Listings</span>
-              </div>
-            </div>
-
-            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
-              <div class="stat-card__icon" style="background: var(--color-secondary-soft);">
-                <span class="material-symbols-outlined" style="color: var(--color-secondary);" aria-hidden="true">task_alt</span>
-              </div>
-              <div>
-                <strong id="adminStatCompleted" style="color: var(--color-secondary);">0</strong>
-                <span style="font-size: 11px;">Completed</span>
+                <strong id="adminStatTotalUsers">0</strong>
+                <span style="font-size: 11px;">Total Users</span>
               </div>
             </div>
 
@@ -125,13 +111,63 @@
               </div>
             </div>
 
-            <div class="stat-card stat-card--compact db-stat-card--full" style="background: var(--color-surface); border: 1px solid var(--color-border);">
+            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
               <div class="stat-card__icon" style="background: var(--color-surface-mid);">
                 <span class="material-symbols-outlined" aria-hidden="true">favorite</span>
               </div>
               <div>
                 <strong id="adminStatNgos">0</strong>
-                <span style="font-size: 11px;">Registered NGOs</span>
+                <span style="font-size: 11px;">NGOs</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
+              <div class="stat-card__icon" style="background: var(--color-surface-low);">
+                <span class="material-symbols-outlined" aria-hidden="true">analytics</span>
+              </div>
+              <div>
+                <strong id="adminStatTotal">0</strong>
+                <span style="font-size: 11px;">Total Donations</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
+              <div class="stat-card__icon" style="background: var(--color-primary-soft);">
+                <span class="material-symbols-outlined" style="color: var(--color-primary);" aria-hidden="true">check_circle</span>
+              </div>
+              <div>
+                <strong id="adminStatAvailable" style="color: var(--color-primary);">0</strong>
+                <span style="font-size: 11px;">Available</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
+              <div class="stat-card__icon" style="background: var(--color-secondary-soft);">
+                <span class="material-symbols-outlined" style="color: var(--color-secondary);" aria-hidden="true">handshake</span>
+              </div>
+              <div>
+                <strong id="adminStatRequested" style="color: var(--color-secondary);">0</strong>
+                <span style="font-size: 11px;">Requested</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
+              <div class="stat-card__icon" style="background: var(--color-amber-soft);">
+                <span class="material-symbols-outlined" style="color: #825100;" aria-hidden="true">task_alt</span>
+              </div>
+              <div>
+                <strong id="adminStatCompleted" style="color: #825100;">0</strong>
+                <span style="font-size: 11px;">Completed</span>
+              </div>
+            </div>
+
+            <div class="stat-card stat-card--compact" style="background: var(--color-surface); border: 1px solid var(--color-border);">
+              <div class="stat-card__icon" style="background: var(--color-red-soft);">
+                <span class="material-symbols-outlined" style="color: var(--color-red-deep);" aria-hidden="true">cancel</span>
+              </div>
+              <div>
+                <strong id="adminStatCancelled" style="color: var(--color-red-deep);">0</strong>
+                <span style="font-size: 11px;">Cancelled</span>
               </div>
             </div>
           </section>
@@ -139,7 +175,16 @@
           <!-- System Activity List Table -->
           <section>
             <div class="db-section-header">
-              <h2 class="db-section-title">System Activity Logs</h2>
+              <h2 class="db-section-title">Platform Donations</h2>
+            </div>
+
+            <!-- Status Filter Pills -->
+            <div class="filter-chips-scroll" role="tablist" aria-label="Filter Donations by Status" style="margin-bottom: var(--space-3);">
+              <button class="filter-pill filter-pill--active" id="adminFilterAll" type="button" role="tab" aria-selected="true">All</button>
+              <button class="filter-pill" id="adminFilterAvailable" type="button" role="tab" aria-selected="false">Available</button>
+              <button class="filter-pill" id="adminFilterRequested" type="button" role="tab" aria-selected="false">Requested</button>
+              <button class="filter-pill" id="adminFilterCompleted" type="button" role="tab" aria-selected="false">Completed</button>
+              <button class="filter-pill" id="adminFilterCancelled" type="button" role="tab" aria-selected="false">Cancelled</button>
             </div>
             
             <div class="db-table-wrapper">
@@ -147,15 +192,21 @@
                 <thead>
                   <tr>
                     <th>Listing</th>
-                    <th>Donor Name</th>
-                    <th>Category</th>
+                    <th>Donor</th>
+                    <th>Claimed By</th>
                     <th>Status</th>
                   </tr>
                 </thead>
                 <tbody id="adminRecentTableBody">
                   <!-- Dynamically populated by dashboard.js -->
                   <tr>
-                    <td colspan="4" style="text-align: center; color: var(--color-text-muted);">Loading logs...</td>
+                    <td colspan="4" style="text-align: center; color: var(--color-text-muted);">
+                      <div class="loading-state" style="justify-content: center;">
+                        <span class="loading-state__dot"></span>
+                        <span class="loading-state__dot"></span>
+                        <span class="loading-state__dot"></span>
+                      </div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -169,6 +220,11 @@
             </div>
             <div class="db-list-grid" id="adminDonorsGrid">
               <!-- Dynamically populated by dashboard.js -->
+              <div class="loading-state">
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+              </div>
             </div>
           </section>
 
@@ -179,6 +235,11 @@
             </div>
             <div class="db-list-grid" id="adminNgosGrid">
               <!-- Dynamically populated by dashboard.js -->
+              <div class="loading-state">
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+              </div>
             </div>
           </section>
 
