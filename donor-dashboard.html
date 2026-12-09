@@ -51,6 +51,7 @@
     <link rel="stylesheet" href="css/styles.css" />
     <script defer src="js/auth.js"></script>
     <script defer src="js/donations.js"></script>
+    <script defer src="js/notifications.js"></script>
     <script defer src="js/dashboard.js"></script>
   </head>
   <body id="donorDashboardBody">
@@ -133,6 +134,37 @@
             
             <div class="db-list-feed" id="activeDonationsList">
               <!-- Dynamically populated by dashboard.js -->
+              <div class="loading-state">
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+              </div>
+            </div>
+          </section>
+          <!-- Notifications Panel -->
+          <section id="notificationsSection" aria-label="Notifications">
+            <div class="db-section-header" style="flex-wrap: wrap; gap: 8px;">
+              <h2 class="db-section-title" style="display: flex; align-items: center; gap: 8px;">
+                Notifications
+                <span class="status-chip status-chip--available" id="notificationsUnreadCount">0</span>
+              </h2>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" class="db-item-card__action-btn" id="refreshNotificationsBtn">
+                  <span class="material-symbols-outlined">refresh</span>
+                  Refresh
+                </button>
+                <button type="button" class="db-item-card__action-btn" id="markAllReadBtn" style="display: none; background: var(--color-primary-soft); color: var(--color-primary-deep);">
+                  Mark All Read
+                </button>
+              </div>
+            </div>
+
+            <div class="db-notice-banner" id="notificationsErrorBanner" role="alert" style="display: none; background: var(--color-red-soft); color: var(--color-red-deep); border-color: rgba(186, 26, 26, 0.2); margin-bottom: var(--space-3);">
+              <span class="material-symbols-outlined" aria-hidden="true">error</span>
+              <span id="notificationsErrorText"></span>
+            </div>
+
+            <div class="db-list-feed" id="notificationsFeed">
               <div class="loading-state">
                 <span class="loading-state__dot"></span>
                 <span class="loading-state__dot"></span>

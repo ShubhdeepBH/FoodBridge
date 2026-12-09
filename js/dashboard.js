@@ -158,6 +158,9 @@
     const result = await updateDonationStatusById(donationId, targetStatus);
     if (result && result.ok) {
       await initDashboard();
+      if (typeof loadNotifications === "function") {
+        await loadNotifications();
+      }
     } else {
       alert((result && result.message) || "Failed to update donation status.");
       if (btnEl) {

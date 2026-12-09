@@ -16,6 +16,7 @@
 const mongoose = require("mongoose");
 const Donation = require("../models/Donation");
 const User = require("../models/User");
+const { createDonationNotification } = require("./notificationController");
 
 /**
  * @desc    Get all donations
@@ -222,6 +223,20 @@ const claimDonation = async (req, res) => {
       });
     }
 
+    // 6. Notify donor (never notify the claiming NGO who performed the action; isolate notification failures)
+    if (updatedDonation.donor && String(updatedDonation.donor) !== String(ngoUser._id)) {
+      try {
+        await createDonationNotification({
+          recipient: updatedDonation.donor,
+          relatedDonation: updatedDonation._id,
+          type: "donation_claimed",
+          message: `${ngoUser.name} claimed your donation "${updatedDonation.title}".`
+        });
+      } catch (notifyError) {
+        console.error(`Notification dispatch failed after claiming donation ${updatedDonation._id}:`, notifyError.message || notifyError);
+      }
+    }
+
     return res.status(200).json({
       message: "Donation claimed successfully",
       donation: updatedDonation
@@ -371,6 +386,41 @@ const updateDonationStatus = async (req, res) => {
       return res.status(409).json({
         message: "Donation status was modified concurrently. Please refresh and try again."
       });
+    }
+
+    // 8. Notify other relevant party (never notify the acting user; isolate notification failures)
+    try {
+      const recipients = [];
+      if (updatedDonation.donor && String(updatedDonation.donor) !== String(actingUser._id)) {
+        recipients.push(updatedDonation.donor);
+      }
+      if (updatedDonation.claimedBy && String(updatedDonation.claimedBy) !== String(actingUser._id)) {
+        if (!recipients.some((r) => String(r) === String(updatedDonation.claimedBy))) {
+          recipients.push(updatedDonation.claimedBy);
+        }
+      }
+
+      if (recipients.length > 0) {
+        const notifType = targetStatus === "completed" ? "donation_completed" : "donation_cancelled";
+        const notifMessage = targetStatus === "completed"
+          ? `Donation "${updatedDonation.title}" has been marked as completed.`
+          : (isClaimingNgo
+            ? `${updatedDonation.claimedByName || "The NGO"} cancelled the pickup request for "${updatedDonation.title}".`
+            : `Donation "${updatedDonation.title}" has been cancelled.`);
+
+        await Promise.allSettled(
+          recipients.map((recipientId) =>
+            createDonationNotification({
+              recipient: recipientId,
+              relatedDonation: updatedDonation._id,
+              type: notifType,
+              message: notifMessage
+            })
+          )
+        );
+      }
+    } catch (notifyError) {
+      console.error(`Notification dispatch failed after status update for donation ${updatedDonation._id}:`, notifyError.message || notifyError);
     }
 
     return res.status(200).json({

@@ -20,6 +20,7 @@ const connectDB = require("./config/db");
 const donationRoutes = require("./routes/donationRoutes");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 
 // 3. Initialize the Express application
 const app = express();
@@ -43,7 +44,8 @@ app.get("/", (req, res) => {
       health: "/api/health",
       donations: "/api/donations",
       auth: "/api/auth",
-      admin: "/api/admin"
+      admin: "/api/admin",
+      notifications: "/api/notifications"
     }
   });
 });
@@ -62,6 +64,7 @@ app.get("/api/health", (req, res) => {
 app.use("/api/donations", donationRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // 404 Not Found handler for unmatched routes
 app.use((req, res) => {
