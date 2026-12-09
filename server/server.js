@@ -9,9 +9,11 @@
  * - REST API endpoint creation and JSON responses
  */
 
-// 1. Load environment variables from server/.env file into process.env
+// 1. Load environment variables from server/.env file into process.env (skipped in test environment)
 const path = require("path");
-require("dotenv").config({ path: path.join(__dirname, ".env") });
+if (process.env.NODE_ENV !== "test") {
+  require("dotenv").config({ path: path.join(__dirname, ".env") });
+}
 
 // 2. Import core dependencies
 const express = require("express");
@@ -118,4 +120,9 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
+
+app.startServer = startServer;
+module.exports = app;
