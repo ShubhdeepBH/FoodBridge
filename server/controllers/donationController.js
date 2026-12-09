@@ -158,8 +158,238 @@ const createDonation = async (req, res) => {
   }
 };
 
+/**
+ * @desc    Claim an available donation (atomic update prevents double-claiming)
+ * @route   POST /api/donations/:id/claim
+ * @access  Private (Authenticated NGOs only)
+ */
+const claimDonation = async (req, res) => {
+  try {
+    // 1. Role Authorization: Only NGO accounts can claim donations
+    if (!req.user || req.user.role !== "ngo") {
+      return res.status(403).json({
+        message: "Access forbidden. Only NGOs can claim donations"
+      });
+    }
+
+    const { id } = req.params;
+
+    // 2. Validate MongoDB ObjectId format
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid donation ID format"
+      });
+    }
+
+    // 3. Verify authenticated NGO account still exists and retrieve safe organization name
+    const ngoUser = await User.findById(req.user.id).select("name role");
+    if (!ngoUser) {
+      return res.status(401).json({
+        message: "User account not found. Authorization denied"
+      });
+    }
+
+    if (ngoUser.role !== "ngo") {
+      return res.status(403).json({
+        message: "Access forbidden. Only NGOs can claim donations"
+      });
+    }
+
+    // 4. Atomically transition donation from 'available' -> 'requested'
+    const updatedDonation = await Donation.findOneAndUpdate(
+      { _id: id, status: "available" },
+      {
+        $set: {
+          status: "requested",
+          claimedBy: ngoUser._id,
+          claimedByName: ngoUser.name,
+          claimedAt: new Date()
+        }
+      },
+      { new: true, runValidators: true }
+    );
+
+    // 5. Distinguish missing record (404) from already-claimed/unavailable record (409)
+    if (!updatedDonation) {
+      const existing = await Donation.findById(id).select("status");
+      if (!existing) {
+        return res.status(404).json({
+          message: "Donation not found"
+        });
+      }
+      return res.status(409).json({
+        message: `Donation cannot be claimed because it is already ${existing.status}`
+      });
+    }
+
+    return res.status(200).json({
+      message: "Donation claimed successfully",
+      donation: updatedDonation
+    });
+  } catch (error) {
+    console.error(`Error claiming donation ${req.params.id}:`, error.message);
+    return res.status(500).json({
+      message: "Failed to claim donation. Please try again later."
+    });
+  }
+};
+
+/**
+ * @desc    Get donations claimed by the logged-in NGO
+ * @route   GET /api/donations/my-requests
+ * @access  Private (Authenticated NGOs only)
+ */
+const getMyRequests = async (req, res) => {
+  try {
+    // 1. Role Authorization: Only NGO accounts have request history
+    if (!req.user || req.user.role !== "ngo") {
+      return res.status(403).json({
+        message: "Access forbidden. Only NGOs can view claimed requests"
+      });
+    }
+
+    // 2. Verify authenticated user still exists
+    const ngoUser = await User.findById(req.user.id).select("_id role");
+    if (!ngoUser) {
+      return res.status(401).json({
+        message: "User account not found. Authorization denied"
+      });
+    }
+
+    // 3. Query donations claimed by this NGO, most recently claimed first
+    const requests = await Donation.find({ claimedBy: ngoUser._id })
+      .sort({ claimedAt: -1, updatedAt: -1 });
+
+    return res.status(200).json(requests);
+  } catch (error) {
+    console.error("Error fetching NGO requests:", error.message);
+    return res.status(500).json({
+      message: "Failed to retrieve your requests. Please try again later."
+    });
+  }
+};
+
+/**
+ * @desc    Update donation status (completed or cancelled) with strict RBAC and transition checks
+ * @route   PATCH /api/donations/:id/status
+ * @access  Private (Donor owner, claiming NGO, or Admin)
+ */
+const updateDonationStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // 1. Validate MongoDB ObjectId format
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid donation ID format"
+      });
+    }
+
+    // 2. Validate JSON body & target status
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+      return res.status(400).json({
+        message: "Invalid request body. A JSON object is required"
+      });
+    }
+
+    const { status } = req.body;
+    if (!status || typeof status !== "string" || !status.trim()) {
+      return res.status(400).json({
+        message: "Target status is required"
+      });
+    }
+
+    const targetStatus = status.toLowerCase().trim();
+    const allowedTargetStatuses = ["completed", "cancelled"];
+    if (!allowedTargetStatuses.includes(targetStatus)) {
+      return res.status(400).json({
+        message: "Invalid status value. Supported status updates: completed, cancelled"
+      });
+    }
+
+    // 3. Verify authenticated user still exists
+    if (!req.user || !req.user.id) {
+      return res.status(401).json({
+        message: "Authentication required"
+      });
+    }
+
+    const actingUser = await User.findById(req.user.id).select("_id role");
+    if (!actingUser) {
+      return res.status(401).json({
+        message: "User account not found. Authorization denied"
+      });
+    }
+
+    // 4. Find existing donation
+    const donation = await Donation.findById(id);
+    if (!donation) {
+      return res.status(404).json({
+        message: "Donation not found"
+      });
+    }
+
+    // 5. Enforce ownership & role permissions
+    const isDonorOwner = actingUser.role === "donor" && String(donation.donor) === String(actingUser._id);
+    const isClaimingNgo = actingUser.role === "ngo" && donation.claimedBy && String(donation.claimedBy) === String(actingUser._id);
+    const isAdmin = actingUser.role === "admin";
+
+    if (!isDonorOwner && !isClaimingNgo && !isAdmin) {
+      return res.status(403).json({
+        message: "Access forbidden. You are not authorized to update this donation's status"
+      });
+    }
+
+    // 6. Enforce valid status lifecycle transitions
+    if (donation.status === "completed" || donation.status === "cancelled") {
+      return res.status(400).json({
+        message: `Cannot update status because donation is already ${donation.status}`
+      });
+    }
+
+    if (donation.status === "available" && targetStatus === "completed") {
+      return res.status(400).json({
+        message: "An available donation must be claimed before it can be marked completed"
+      });
+    }
+
+    // 7. Apply atomic conditional status update
+    const updateFields = { status: targetStatus };
+    if (targetStatus === "completed") {
+      updateFields.completedAt = new Date();
+    } else if (targetStatus === "cancelled") {
+      updateFields.cancelledAt = new Date();
+    }
+
+    const updatedDonation = await Donation.findOneAndUpdate(
+      { _id: id, status: donation.status },
+      { $set: updateFields },
+      { new: true, runValidators: true }
+    );
+
+    if (!updatedDonation) {
+      return res.status(409).json({
+        message: "Donation status was modified concurrently. Please refresh and try again."
+      });
+    }
+
+    return res.status(200).json({
+      message: "Donation status updated successfully",
+      donation: updatedDonation
+    });
+  } catch (error) {
+    console.error(`Error updating status for donation ${req.params.id}:`, error.message);
+    return res.status(500).json({
+      message: "Failed to update donation status. Please try again later."
+    });
+  }
+};
+
 module.exports = {
   getAllDonations,
   getDonationById,
-  createDonation
+  createDonation,
+  claimDonation,
+  getMyRequests,
+  updateDonationStatus
 };

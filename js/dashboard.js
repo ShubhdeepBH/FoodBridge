@@ -97,13 +97,93 @@
   }
 
   /**
+   * Safely validates an image URL and sets backgroundImage via DOM API (http/https only).
+   * @param {HTMLElement} container
+   * @param {string} selector
+   * @param {string} imageUrl
+   */
+  function applySafeBackgroundImage(container, selector, imageUrl) {
+    if (!container || !imageUrl || typeof imageUrl !== "string") return;
+    try {
+      const parsedUrl = new URL(imageUrl.trim());
+      if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
+        const mediaEl = container.querySelector(selector);
+        if (mediaEl) {
+          mediaEl.style.backgroundImage = `url("${parsedUrl.href}")`;
+        }
+      }
+    } catch (urlErr) {
+      // Invalid URL - leave background unset
+    }
+  }
+
+  /**
+   * Formats friendly expiry text for dashboard cards.
+   * @param {Object} item
+   * @param {string} fallbackText
+   * @returns {string}
+   */
+  function formatFriendlyExpiry(item, fallbackText) {
+    if (item && item.expiry) {
+      const expiryDate = new Date(item.expiry);
+      if (!Number.isNaN(expiryDate.getTime())) {
+        const timeDiff = expiryDate - new Date();
+        if (timeDiff > 0) {
+          const hoursLeft = Math.floor(timeDiff / (1000 * 60 * 60));
+          if (hoursLeft > 24) {
+            return `Expires in ${Math.floor(hoursLeft / 24)} days`;
+          } else if (hoursLeft > 0) {
+            return `Expires in ${hoursLeft}h`;
+          } else {
+            const minsLeft = Math.floor(timeDiff / (1000 * 60));
+            return `Expires in ${minsLeft} mins`;
+          }
+        }
+        return "Expired";
+      }
+    }
+    return (item && item.expiryText) ? item.expiryText : (fallbackText || "Expiring soon");
+  }
+
+  /**
+   * Updates a donation's status from Donor or NGO dashboards and refreshes the active view.
+   * @param {string} donationId
+   * @param {string} targetStatus
+   * @param {HTMLButtonElement} btnEl
+   */
+  async function handleDashboardStatusUpdate(donationId, targetStatus, btnEl) {
+    if (!donationId || typeof updateDonationStatusById !== "function") {
+      alert("Status update service is unavailable. Please refresh.");
+      return;
+    }
+
+    const originalLabel = btnEl ? btnEl.textContent : "";
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = targetStatus === "completed" ? "Completing..." : "Cancelling...";
+    }
+
+    const result = await updateDonationStatusById(donationId, targetStatus);
+    if (result && result.ok) {
+      await initDashboard();
+    } else {
+      alert((result && result.message) || "Failed to update donation status.");
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = originalLabel;
+      }
+    }
+  }
+
+  /**
    * Initializes the active dashboard layout based on global DOM identifiers.
    * Asynchronously fetches live backend donations with cache fallback.
    */
   async function initDashboard() {
     // Setup logout handler
     const logoutBtn = document.getElementById("logoutBtn");
-    if (logoutBtn) {
+    if (logoutBtn && !logoutBtn.dataset.boundLogout) {
+      logoutBtn.dataset.boundLogout = "true";
       logoutBtn.addEventListener("click", handleLogoutClick);
     }
 
@@ -141,7 +221,7 @@
         if (isDonor) {
           renderDonorDashboard(currentUser.id, allDonations);
         } else if (isNgo) {
-          renderNgoDashboard(allDonations);
+          renderNgoDashboard(allDonations, currentUser.id);
         } else if (isAdmin) {
           renderAdminDashboard(allDonations);
         }
@@ -240,27 +320,11 @@
           });
 
           // Determine friendly expiry display text
-          let expiryText = item.expiryText;
-          if (!expiryText && item.expiry) {
-            const expiryDate = new Date(item.expiry);
-            const timeDiff = expiryDate - new Date();
-            if (timeDiff > 0) {
-              const hoursLeft = Math.floor(timeDiff / (1000 * 60 * 60));
-              if (hoursLeft > 24) {
-                expiryText = `Expires in ${Math.floor(hoursLeft / 24)} days`;
-              } else if (hoursLeft > 0) {
-                expiryText = `Expires in ${hoursLeft}h`;
-              } else {
-                const minsLeft = Math.floor(timeDiff / (1000 * 60));
-                expiryText = `Expires in ${minsLeft} mins`;
-              }
-            } else {
-              expiryText = "Expired";
-            }
-          }
-          if (!expiryText) {
-            expiryText = "Expiring soon";
-          }
+          const expiryText = formatFriendlyExpiry(item, "Expiring soon");
+          const isLiveMongo = Boolean(itemId && /^[0-9a-fA-F]{24}$/.test(String(itemId)));
+          const claimedNote = (item.status === "requested" && item.claimedByName)
+            ? ` • Claimed by ${item.claimedByName}`
+            : "";
 
           card.innerHTML = `
             <div class="db-item-card__media">
@@ -269,32 +333,55 @@
             <div class="db-item-card__body">
               <div>
                 <h3 class="db-item-card__title">${escapeHtml(item.title || '')}</h3>
-                <p class="db-item-card__meta">${escapeHtml(item.quantity || '')} • ${escapeHtml(expiryText)}</p>
+                <p class="db-item-card__meta">${escapeHtml(item.quantity || '')} • ${escapeHtml(expiryText)}${escapeHtml(claimedNote)}</p>
               </div>
-              <div class="db-item-card__footer">
+              <div class="db-item-card__footer" style="flex-wrap: wrap; gap: 6px;">
                 <span class="status-chip ${statusBadgeClass}">${statusLabel}</span>
-                <button type="button" class="db-item-card__action-btn" onclick="event.stopPropagation(); alert('Editing listings will be implemented in a future milestone.');">
-                  <span class="material-symbols-outlined">edit</span>
-                  Edit
-                </button>
+                <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                  ${(isLiveMongo && item.status === "requested") ? `
+                    <button type="button" class="db-item-card__action-btn btn-donor-complete" style="background: var(--color-primary-soft); color: var(--color-primary-deep);">
+                      Complete
+                    </button>
+                  ` : ''}
+                  ${(isLiveMongo && (item.status === "available" || item.status === "requested")) ? `
+                    <button type="button" class="db-item-card__action-btn btn-donor-cancel" style="background: var(--color-red-soft); color: var(--color-red-deep);">
+                      Cancel
+                    </button>
+                  ` : ''}
+                  <button type="button" class="db-item-card__action-btn btn-donor-details">
+                    Details
+                    <span class="material-symbols-outlined">chevron_right</span>
+                  </button>
+                </div>
               </div>
             </div>
           `;
 
-          // Safely apply background image via DOM API (only http/https allowed)
-          if (item.imageUrl && typeof item.imageUrl === "string") {
-            try {
-              const parsedUrl = new URL(item.imageUrl.trim());
-              if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
-                const mediaEl = card.querySelector(".db-item-card__media");
-                if (mediaEl) {
-                  mediaEl.style.backgroundImage = `url("${parsedUrl.href}")`;
-                }
-              }
-            } catch (urlErr) {
-              // Invalid URL - leave background unset
-            }
+          const donorCompleteBtn = card.querySelector(".btn-donor-complete");
+          if (donorCompleteBtn && itemId) {
+            donorCompleteBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              handleDashboardStatusUpdate(String(itemId), "completed", donorCompleteBtn);
+            });
           }
+
+          const donorCancelBtn = card.querySelector(".btn-donor-cancel");
+          if (donorCancelBtn && itemId) {
+            donorCancelBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              handleDashboardStatusUpdate(String(itemId), "cancelled", donorCancelBtn);
+            });
+          }
+
+          const donorDetailsBtn = card.querySelector(".btn-donor-details");
+          if (donorDetailsBtn && itemId) {
+            donorDetailsBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              window.location.href = "donation-details.html?id=" + encodeURIComponent(itemId);
+            });
+          }
+
+          applySafeBackgroundImage(card, ".db-item-card__media", item.imageUrl);
 
           activeDonationsList.appendChild(card);
         });
@@ -303,18 +390,26 @@
   }
 
   /**
-   * Render statistics and available donations feed for NGOs
+   * Render statistics and available/claimed donations feed for NGOs
    * @param {Array} [donationsList]
+   * @param {string} [ngoUserId]
    */
-  function renderNgoDashboard(donationsList) {
+  function renderNgoDashboard(donationsList, ngoUserId) {
     // 1. Retrieve donations from provided list, localStorage, or fallback to demoDonations
     const allDonations = Array.isArray(donationsList)
       ? donationsList
       : ((typeof getDonations === "function") ? getDonations() : demoDonations);
 
-    // Get available and requested items from general pool
+    // Show available donations plus requested items claimed by the current NGO (if ngoUserId provided)
     const availableList = allDonations.filter(function (don) {
-      return don && (don.status === "available" || don.status === "requested");
+      if (!don) return false;
+      if (don.status === "available") return true;
+      if (don.status === "requested") {
+        if (!ngoUserId) return true;
+        const cId = don.claimedById || (don.claimedBy && (don.claimedBy._id || don.claimedBy.id || don.claimedBy));
+        return Boolean(cId && String(cId) === String(ngoUserId));
+      }
+      return false;
     });
 
     const activePickupCount = availableList.length;
@@ -373,29 +468,18 @@
           card.style.cursor = "pointer";
 
           // Determine dynamic expiry / pickup timing
-          let pickupTime = item.expiryText || (index === 0 ? "Pickup today by 8:30 PM" : "Pickup tomorrow by 11:00 AM");
-          if (item.expiry) {
-            const expiryDate = new Date(item.expiry);
-            const timeDiff = expiryDate - new Date();
-            if (timeDiff > 0) {
-              const hoursLeft = Math.floor(timeDiff / (1000 * 60 * 60));
-              if (hoursLeft > 24) {
-                pickupTime = `Expires in ${Math.floor(hoursLeft / 24)} days`;
-              } else if (hoursLeft > 0) {
-                pickupTime = `Expires in ${hoursLeft}h`;
-              } else {
-                const minsLeft = Math.floor(timeDiff / (1000 * 60));
-                pickupTime = `Expires in ${minsLeft} mins`;
-              }
-            } else {
-              pickupTime = "Expired";
-            }
-          }
-
-          const statusLabel = item.status === "requested" ? "Requested" : "Available";
-          const statusClass = item.status === "requested" ? "status-chip--urgent" : "status-chip--available";
+          const pickupTime = formatFriendlyExpiry(item, index === 0 ? "Pickup today by 8:30 PM" : "Pickup tomorrow by 11:00 AM");
 
           const itemId = item.id || item._id;
+          const isLiveMongo = Boolean(itemId && /^[0-9a-fA-F]{24}$/.test(String(itemId)));
+          const claimedId = item.claimedById || (item.claimedBy && (item.claimedBy._id || item.claimedBy.id || item.claimedBy));
+          const isClaimedByMe = Boolean(ngoUserId && claimedId && String(claimedId) === String(ngoUserId));
+
+          const statusLabel = item.status === "requested"
+            ? (isClaimedByMe ? "Claimed by You" : "Requested")
+            : "Available";
+          const statusClass = item.status === "requested" ? "status-chip--requested" : "status-chip--available";
+
           card.addEventListener("click", function () {
             if (itemId) {
               window.location.href = "donation-details.html?id=" + encodeURIComponent(itemId);
@@ -411,17 +495,32 @@
                 <h3 class="db-item-card__title">${escapeHtml(item.title || '')}</h3>
                 <p class="db-item-card__meta">${escapeHtml(item.donorName || 'Local Donor')} • ${escapeHtml(pickupTime)}</p>
               </div>
-              <div class="db-item-card__footer">
+              <div class="db-item-card__footer" style="flex-wrap: wrap; gap: 6px;">
                 <span class="status-chip ${statusClass}">${statusLabel}</span>
-                <button type="button" class="db-item-card__action-btn">
-                  Details
-                  <span class="material-symbols-outlined">chevron_right</span>
-                </button>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                  ${(isLiveMongo && item.status === "requested" && isClaimedByMe) ? `
+                    <button type="button" class="db-item-card__action-btn btn-ngo-complete" style="background: var(--color-primary-soft); color: var(--color-primary-deep);">
+                      Mark Completed
+                    </button>
+                  ` : ''}
+                  <button type="button" class="db-item-card__action-btn btn-ngo-details">
+                    ${item.status === "available" ? "Claim / Details" : "Details"}
+                    <span class="material-symbols-outlined">chevron_right</span>
+                  </button>
+                </div>
               </div>
             </div>
           `;
 
-          const detailsBtn = card.querySelector(".db-item-card__action-btn");
+          const ngoCompleteBtn = card.querySelector(".btn-ngo-complete");
+          if (ngoCompleteBtn && itemId) {
+            ngoCompleteBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              handleDashboardStatusUpdate(String(itemId), "completed", ngoCompleteBtn);
+            });
+          }
+
+          const detailsBtn = card.querySelector(".btn-ngo-details");
           if (detailsBtn && itemId) {
             detailsBtn.addEventListener("click", function (e) {
               e.stopPropagation();
@@ -429,20 +528,7 @@
             });
           }
 
-          // Safely apply background image via DOM API (only http/https allowed)
-          if (item.imageUrl && typeof item.imageUrl === "string") {
-            try {
-              const parsedUrl = new URL(item.imageUrl.trim());
-              if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
-                const mediaEl = card.querySelector(".db-item-card__media");
-                if (mediaEl) {
-                  mediaEl.style.backgroundImage = `url("${parsedUrl.href}")`;
-                }
-              }
-            } catch (urlErr) {
-              // Invalid URL - leave background unset
-            }
-          }
+          applySafeBackgroundImage(card, ".db-item-card__media", item.imageUrl);
 
           pickupsContainer.appendChild(card);
         });
@@ -504,6 +590,9 @@
         } else if (don.status === "completed") {
           badgeClass = "status-chip--urgent";
           labelText = "Completed";
+        } else if (don.status === "cancelled") {
+          badgeClass = "status-chip--error";
+          labelText = "Cancelled";
         }
 
         const itemId = don.id || don._id;

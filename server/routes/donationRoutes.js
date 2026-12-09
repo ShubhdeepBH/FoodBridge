@@ -13,15 +13,28 @@ const router = express.Router();
 const {
   getAllDonations,
   getDonationById,
-  createDonation
+  createDonation,
+  claimDonation,
+  getMyRequests,
+  updateDonationStatus
 } = require("../controllers/donationController");
 const { protect } = require("../middleware/authMiddleware");
 
 // Route: GET /api/donations - Retrieve all donations (Public)
 router.get("/", getAllDonations);
 
+// Route: GET /api/donations/my-requests - Retrieve NGO's claimed donations (Protected, NGO only)
+// Must be registered before /:id so 'my-requests' is not treated as an ObjectId param
+router.get("/my-requests", protect, getMyRequests);
+
 // Route: POST /api/donations - Create a new donation (Protected, Donor only)
 router.post("/", protect, createDonation);
+
+// Route: POST /api/donations/:id/claim - Claim an available donation (Protected, NGO only)
+router.post("/:id/claim", protect, claimDonation);
+
+// Route: PATCH /api/donations/:id/status - Update donation status (Protected: Donor owner, claiming NGO, or Admin)
+router.patch("/:id/status", protect, updateDonationStatus);
 
 // Route: GET /api/donations/:id - Retrieve a single donation by ID (Public)
 router.get("/:id", getDonationById);

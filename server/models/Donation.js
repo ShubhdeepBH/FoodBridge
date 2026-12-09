@@ -79,6 +79,36 @@ const donationSchema = new mongoose.Schema(
       trim: true
     },
 
+    // Reference to the NGO that claimed this donation (null until claimed)
+    claimedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null
+    },
+
+    // Denormalized claiming NGO name for display without extra lookup
+    claimedByName: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+
+    // Lifecycle timestamps for claim, completion, and cancellation
+    claimedAt: {
+      type: Date,
+      default: null
+    },
+
+    completedAt: {
+      type: Date,
+      default: null
+    },
+
+    cancelledAt: {
+      type: Date,
+      default: null
+    },
+
     // Reference to the authenticated Donor (User model)
     donor: {
       type: mongoose.Schema.Types.ObjectId,

@@ -127,11 +127,36 @@
         // 1. Get donation ID from URL parameters
         const urlParams = new URLSearchParams(window.location.search);
         const donationId = urlParams.get("id");
+        let activeDonationItem = null;
+
+        /**
+         * Displays feedback message inside the details action banner.
+         * @param {string} message
+         * @param {boolean} isError
+         */
+        function showDetailsFeedback(message, isError) {
+          const banner = document.getElementById("detailsFeedbackBanner");
+          const textEl = document.getElementById("detailsFeedbackText");
+          if (!banner || !textEl || !message) return;
+
+          textEl.textContent = message;
+          banner.style.display = "flex";
+          if (isError) {
+            banner.style.background = "var(--color-red-soft)";
+            banner.style.color = "var(--color-red-deep)";
+            banner.style.borderColor = "rgba(186, 26, 26, 0.2)";
+          } else {
+            banner.style.background = "var(--color-primary-soft)";
+            banner.style.color = "var(--color-primary-deep)";
+            banner.style.borderColor = "rgba(0, 107, 44, 0.2)";
+          }
+        }
 
         /**
          * Renders the details visual elements.
          */
-        function renderDonation(item) {
+        function renderDonation(item, feedback) {
+          activeDonationItem = item;
           const categoryLabels = {
             bakery: "Bakery",
             produce: "Produce",
@@ -161,6 +186,15 @@
 
           const currentUser = typeof getCurrentUser === "function" ? getCurrentUser() : null;
           const userRole = currentUser && currentUser.role ? currentUser.role : "";
+          const currentUserId = currentUser && currentUser.id ? String(currentUser.id) : "";
+
+          const itemDonorId = item.donorId || (item.donor && (item.donor._id || item.donor.id || item.donor));
+          const itemClaimedById = item.claimedById || (item.claimedBy && (item.claimedBy._id || item.claimedBy.id || item.claimedBy));
+
+          const isDonorOwner = userRole === "donor" && Boolean(itemDonorId && currentUserId && String(itemDonorId) === currentUserId);
+          const isClaimingNgo = userRole === "ngo" && Boolean(itemClaimedById && currentUserId && String(itemClaimedById) === currentUserId);
+          const isAdmin = userRole === "admin";
+          const canManageStatus = isDonorOwner || isClaimingNgo || isAdmin;
 
           let actionBarHtml = `
             <button class="login-submit-btn" type="button" onclick="goBackToFeed()" style="margin: 0;">
@@ -177,11 +211,62 @@
                   <span>Confirm Request</span>
                 </button>
               `;
+            } else if (normalizedStatus === "requested" && isClaimingNgo) {
+              actionBarHtml = `
+                <div style="display: flex; gap: var(--space-3); width: 100%;">
+                  <button class="login-submit-btn" id="markCompletedBtn" type="button" onclick="handleStatusUpdate('completed')" style="margin: 0; flex: 1;">
+                    <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
+                    <span>Mark Completed</span>
+                  </button>
+                  <button class="btn btn--secondary" id="cancelStatusBtn" type="button" onclick="handleStatusUpdate('cancelled')" style="margin: 0; flex: 1; border-radius: 12px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(186, 26, 26, 0.25); background: var(--color-red-soft); color: var(--color-red-deep); font-weight: 600;">
+                    <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
+                    <span>Cancel Request</span>
+                  </button>
+                </div>
+              `;
             } else {
               actionBarHtml = `
                 <button class="login-submit-btn" id="confirmRequestBtn" type="button" disabled style="margin: 0; opacity: 0.6; cursor: not-allowed;">
                   <span class="material-symbols-outlined" aria-hidden="true">block</span>
                   <span>Not Available (${currentStatus.label})</span>
+                </button>
+              `;
+            }
+          } else if (isDonorOwner || isAdmin) {
+            const backTarget = userRole === "admin" ? "admin-dashboard.html" : "donor-dashboard.html";
+            const backLabel = userRole === "admin" ? "Back to Admin Console" : "Back to Donor Dashboard";
+
+            if (normalizedStatus === "requested") {
+              actionBarHtml = `
+                <div style="display: flex; gap: var(--space-3); width: 100%;">
+                  <button class="login-submit-btn" id="markCompletedBtn" type="button" onclick="handleStatusUpdate('completed')" style="margin: 0; flex: 1;">
+                    <span class="material-symbols-outlined" aria-hidden="true">task_alt</span>
+                    <span>Mark Completed</span>
+                  </button>
+                  <button class="btn btn--secondary" id="cancelStatusBtn" type="button" onclick="handleStatusUpdate('cancelled')" style="margin: 0; flex: 1; border-radius: 12px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(186, 26, 26, 0.25); background: var(--color-red-soft); color: var(--color-red-deep); font-weight: 600;">
+                    <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
+                    <span>Cancel Listing</span>
+                  </button>
+                </div>
+              `;
+            } else if (normalizedStatus === "available") {
+              actionBarHtml = `
+                <div style="display: flex; gap: var(--space-3); width: 100%;">
+                  <button class="btn btn--secondary" id="cancelStatusBtn" type="button" onclick="handleStatusUpdate('cancelled')" style="margin: 0; flex: 1; border-radius: 12px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(186, 26, 26, 0.25); background: var(--color-red-soft); color: var(--color-red-deep); font-weight: 600;">
+                    <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
+                    <span>Cancel Listing</span>
+                  </button>
+                  <button class="login-submit-btn" type="button" onclick="window.location.href='${backTarget}'" style="margin: 0; flex: 1;">
+                    <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+                    <span>${backLabel}</span>
+                  </button>
+                </div>
+              `;
+            } else {
+              actionBarHtml = `
+                <button class="login-submit-btn" type="button" onclick="window.location.href='${backTarget}'" style="margin: 0;">
+                  <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+                  <span>${backLabel}</span>
                 </button>
               `;
             }
@@ -192,14 +277,20 @@
                 <span>Back to Donor Dashboard</span>
               </button>
             `;
-          } else if (userRole === "admin") {
-            actionBarHtml = `
-              <button class="login-submit-btn" type="button" onclick="window.location.href='admin-dashboard.html'" style="margin: 0;">
-                <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-                <span>Back to Admin Console</span>
-              </button>
-            `;
           }
+
+          const showClaimedInfo = Boolean(canManageStatus && item.claimedByName && (normalizedStatus === "requested" || normalizedStatus === "completed"));
+          const claimedInfoHtml = showClaimedInfo ? `
+            <div class="details-info-section" style="background: var(--color-secondary-soft); border-radius: 12px; padding: 12px 16px;">
+              <h3 class="details-info-section__title" style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--color-secondary-deep);">
+                <span class="material-symbols-outlined" style="font-size: 18px;">handshake</span>
+                <span>Claimed By NGO</span>
+              </h3>
+              <p class="details-info-section__body" style="margin-top: 4px; font-weight: 600; color: var(--color-secondary-deep);">
+                ${escapeHtml(item.claimedByName)}
+              </p>
+            </div>
+          ` : "";
 
           // Format relative time left
           const expiryDate = item.expiry ? new Date(item.expiry) : null;
@@ -241,6 +332,12 @@
             <!-- Metadata Info Grid Card overlay -->
             <div class="db-container" style="padding-top: 0;">
               <section class="details-info-grid">
+                <!-- Feedback Banner for claim and status actions -->
+                <div class="db-notice-banner" id="detailsFeedbackBanner" role="status" style="display: none; margin: 0;">
+                  <span class="material-symbols-outlined" aria-hidden="true">info</span>
+                  <span id="detailsFeedbackText"></span>
+                </div>
+
                 <!-- Title and Quantity -->
                 <div>
                   <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px;">
@@ -252,6 +349,8 @@
                     <span>${escapeHtml(item.quantity || '')} Total Quantity</span>
                   </p>
                 </div>
+
+                ${claimedInfoHtml}
 
                 <!-- Donor Card -->
                 <div class="db-entity-card" style="background: var(--color-surface-low); border: 1px solid var(--color-border); padding: 12px 16px; justify-content: space-between; align-items: center;">
@@ -323,6 +422,10 @@
               // Unset or invalid URL scheme; leave background unset
             }
           }
+
+          if (feedback && feedback.message) {
+            showDetailsFeedback(feedback.message, Boolean(feedback.isError));
+          }
         }
 
         /**
@@ -350,7 +453,7 @@
          * For MongoDB ObjectIds, fetches fresh backend data when available,
          * with graceful fallback to cached data if offline or network fails.
          */
-        async function loadDonationDetails(id) {
+        async function loadDonationDetails(id, feedback) {
           if (!id || typeof id !== "string") {
             renderError("No donation listing ID specified in URL query.");
             return;
@@ -371,7 +474,7 @@
               : ((typeof getDonations === "function") ? getDonations().find(d => (d.id && String(d.id) === cleanId) || (d._id && String(d._id) === cleanId)) : null);
 
             if (cachedItem) {
-              renderDonation(cachedItem);
+              renderDonation(cachedItem, feedback);
             } else {
               renderError("Listing not found. The listing may have expired, been claimed, or deleted.");
             }
@@ -419,7 +522,7 @@
           }
 
           if (freshItem) {
-            renderDonation(freshItem);
+            renderDonation(freshItem, feedback);
             return;
           }
 
@@ -434,31 +537,93 @@
             : ((typeof getDonations === "function") ? getDonations().find(d => (d.id && String(d.id) === cleanId) || (d._id && String(d._id) === cleanId)) : null);
 
           if (cachedFallback) {
-            renderDonation(cachedFallback);
+            renderDonation(cachedFallback, feedback);
           } else {
             renderError("Listing not found or service is currently unavailable. Please check your connection and try refreshing.");
           }
         }
 
+        /**
+         * Claims the currently viewed donation via POST /api/donations/:id/claim.
+         */
+        async function handleConfirmRequest() {
+          const user = typeof getCurrentUser === "function" ? getCurrentUser() : null;
+          if (!user || user.role !== "ngo") {
+            showDetailsFeedback("Only NGO accounts can claim donations.", true);
+            return;
+          }
+          if (window.currentRenderedDonationStatus && window.currentRenderedDonationStatus !== "available") {
+            showDetailsFeedback("This donation is no longer available to claim.", true);
+            return;
+          }
+          if (typeof claimDonationById !== "function") {
+            showDetailsFeedback("Claim service is unavailable. Please refresh the page.", true);
+            return;
+          }
+
+          const targetId = (activeDonationItem && (activeDonationItem.id || activeDonationItem._id)) || donationId;
+          const confirmBtn = document.getElementById("confirmRequestBtn");
+          if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = "Claiming...";
+          }
+
+          const result = await claimDonationById(targetId);
+          if (result && result.ok) {
+            await loadDonationDetails(targetId, {
+              message: result.message || "Donation claimed successfully! You can track it in My Requests.",
+              isError: false
+            });
+          } else {
+            const errMsg = (result && result.message) ? result.message : "Failed to claim donation.";
+            if (result && result.status === 409) {
+              await loadDonationDetails(targetId, { message: errMsg, isError: true });
+            } else {
+              showDetailsFeedback(errMsg, true);
+              if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span>Confirm Request</span>';
+              }
+            }
+          }
+        }
+
+        /**
+         * Updates the donation status ('completed' or 'cancelled') for authorized users.
+         */
+        async function handleStatusUpdate(targetStatus) {
+          if (typeof updateDonationStatusById !== "function") {
+            showDetailsFeedback("Status update service is unavailable. Please refresh.", true);
+            return;
+          }
+
+          const targetId = (activeDonationItem && (activeDonationItem.id || activeDonationItem._id)) || donationId;
+          const completeBtn = document.getElementById("markCompletedBtn");
+          const cancelBtn = document.getElementById("cancelStatusBtn");
+          if (completeBtn) completeBtn.disabled = true;
+          if (cancelBtn) cancelBtn.disabled = true;
+
+          const result = await updateDonationStatusById(targetId, targetStatus);
+          if (result && result.ok) {
+            await loadDonationDetails(targetId, {
+              message: result.message || `Donation marked as ${targetStatus}.`,
+              isError: false
+            });
+          } else {
+            const errMsg = (result && result.message) ? result.message : "Failed to update donation status.";
+            showDetailsFeedback(errMsg, true);
+            if (completeBtn) completeBtn.disabled = false;
+            if (cancelBtn) cancelBtn.disabled = false;
+          }
+        }
+
+        window.handleConfirmRequest = handleConfirmRequest;
+        window.handleStatusUpdate = handleStatusUpdate;
+        window.loadDonationDetails = loadDonationDetails;
+
         // Initialize details retrieval
         loadDonationDetails(donationId);
       });
-
-      /**
-       * Click callback handler for request button
-       */
-      function handleConfirmRequest() {
-        const user = typeof getCurrentUser === "function" ? getCurrentUser() : null;
-        if (!user || user.role !== "ngo") {
-          alert("Only NGO accounts can claim donations.");
-          return;
-        }
-        if (window.currentRenderedDonationStatus && window.currentRenderedDonationStatus !== "available") {
-          alert("This donation is no longer available to claim.");
-          return;
-        }
-        alert("Donation claiming and NGO Requests histories will be implemented in the next module.");
-      }
     </script>
   </body>
 </html>

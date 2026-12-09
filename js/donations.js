@@ -117,9 +117,81 @@ function addDonation(donation) {
 }
 
 /**
+ * Extracts a string ID from either a string/ObjectId value or a populated object with _id/id.
+ * @param {*} ref
+ * @param {*} fallback
+ * @returns {string|null}
+ */
+function extractEntityId(ref, fallback) {
+  if (ref !== undefined && ref !== null) {
+    if (typeof ref === "object") {
+      if (ref._id !== undefined && ref._id !== null) return String(ref._id);
+      if (ref.id !== undefined && ref.id !== null) return String(ref.id);
+    } else {
+      return String(ref);
+    }
+  }
+  if (fallback !== undefined && fallback !== null) {
+    return String(fallback);
+  }
+  return null;
+}
+
+/**
+ * Resolves the backend API base URL from auth.js or window globals.
+ * @returns {string}
+ */
+function resolveApiBaseUrl() {
+  if (typeof API_BASE_URL !== "undefined") {
+    return API_BASE_URL;
+  }
+  if (typeof window !== "undefined" && window.API_BASE_URL) {
+    return window.API_BASE_URL;
+  }
+  return "http://localhost:5000/api";
+}
+
+/**
+ * Resolves the stored JWT token safely.
+ * @returns {string|null}
+ */
+function resolveAuthToken() {
+  if (typeof getAuthToken === "function") {
+    return getAuthToken();
+  }
+  if (typeof sessionStorage !== "undefined") {
+    return sessionStorage.getItem("authToken");
+  }
+  return null;
+}
+
+/**
+ * Updates or inserts a normalized donation into the localStorage cache without duplicates.
+ * @param {Object} normalizedItem
+ */
+function upsertCachedDonation(normalizedItem) {
+  if (!normalizedItem || !normalizedItem.id) return;
+  try {
+    const currentList = getDonations();
+    const existingIndex = currentList.findIndex(
+      don => (don.id && String(don.id) === normalizedItem.id) || (don._id && String(don._id) === normalizedItem._id)
+    );
+
+    if (existingIndex >= 0) {
+      currentList[existingIndex] = normalizedItem;
+    } else {
+      currentList.push(normalizedItem);
+    }
+    saveDonations(currentList);
+  } catch (cacheErr) {
+    // Ignore cache write issues so live API actions do not fail
+  }
+}
+
+/**
  * Normalizes a donation object to ensure both CA1 client properties (id, donorId)
- * and backend MongoDB properties (_id, donor) are consistently accessible as strings.
- * Preserves all server-provided metadata without fabricating missing donor identities.
+ * and backend MongoDB properties (_id, donor, claimedBy) are consistently accessible as strings.
+ * Preserves all server-provided metadata without fabricating missing donor or NGO identities.
  *
  * @param {Object} doc - Raw donation document or object
  * @returns {Object|null} Normalized donation object or null
@@ -138,23 +210,15 @@ function normalizeDonation(doc) {
   }
 
   // 2. Extract donor ID without fabricating values if absent
-  let extractedDonorId = null;
-  if (doc.donor !== undefined && doc.donor !== null) {
-    if (typeof doc.donor === "object") {
-      if (doc.donor._id !== undefined && doc.donor._id !== null) {
-        extractedDonorId = String(doc.donor._id);
-      } else if (doc.donor.id !== undefined && doc.donor.id !== null) {
-        extractedDonorId = String(doc.donor.id);
-      }
-    } else {
-      extractedDonorId = String(doc.donor);
-    }
-  } else if (doc.donorId !== undefined && doc.donorId !== null) {
-    extractedDonorId = String(doc.donorId);
-  }
-
+  const extractedDonorId = extractEntityId(doc.donor, doc.donorId);
   if (extractedDonorId !== null) {
     normalized.donorId = extractedDonorId;
+  }
+
+  // 3. Extract claiming NGO ID without fabricating values if absent
+  const extractedClaimedById = extractEntityId(doc.claimedBy, doc.claimedById);
+  if (extractedClaimedById !== null) {
+    normalized.claimedById = extractedClaimedById;
   }
 
   return normalized;
@@ -287,22 +351,227 @@ async function fetchDonationById(id) {
     }
 
     // Cache without duplicating an existing record
-    const currentList = getDonations();
-    const existingIndex = currentList.findIndex(
-      don => (don.id && String(don.id) === normalizedItem.id) || (don._id && String(don._id) === normalizedItem._id)
-    );
-
-    if (existingIndex >= 0) {
-      currentList[existingIndex] = normalizedItem;
-    } else {
-      currentList.push(normalizedItem);
-    }
-    saveDonations(currentList);
+    upsertCachedDonation(normalizedItem);
 
     return normalizedItem;
   } catch (error) {
     console.error("Error fetching donation by ID:", error.message || error);
     return null;
+  }
+}
+
+/**
+ * Claims an available donation for the authenticated NGO.
+ * Sends POST /api/donations/:id/claim with JWT Bearer token.
+ *
+ * @param {string} id - MongoDB ObjectId string of the donation
+ * @returns {Promise<{ok: boolean, status: number, message: string, donation?: Object}>}
+ */
+async function claimDonationById(id) {
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!/^[0-9a-fA-F]{24}$/.test(cleanId)) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Only live server donations can be claimed."
+    };
+  }
+
+  const token = resolveAuthToken();
+  if (!token || typeof token !== "string" || !token.trim()) {
+    return {
+      ok: false,
+      status: 401,
+      message: "Authentication required. Please sign in as an NGO."
+    };
+  }
+
+  try {
+    const baseUrl = resolveApiBaseUrl();
+    const response = await fetch(`${baseUrl}/donations/${encodeURIComponent(cleanId)}/claim`, {
+      method: "POST",
+      headers: {
+        "Accept": "application/json",
+        "Authorization": `Bearer ${token.trim()}`
+      }
+    });
+
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (parseErr) {
+      data = null;
+    }
+
+    if (response.ok) {
+      const rawDonation = (data && data.donation) ? data.donation : data;
+      const normalizedItem = normalizeDonation(rawDonation);
+      upsertCachedDonation(normalizedItem);
+      return {
+        ok: true,
+        status: response.status,
+        message: (data && data.message) ? data.message : "Donation claimed successfully!",
+        donation: normalizedItem
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: (data && data.message) ? data.message : "Unable to claim this donation."
+    };
+  } catch (error) {
+    console.error("Error claiming donation:", error.message || error);
+    return {
+      ok: false,
+      status: 0,
+      message: "Unable to connect to the server. Please make sure the backend is running."
+    };
+  }
+}
+
+/**
+ * Retrieves donations claimed by the logged-in NGO.
+ * Sends GET /api/donations/my-requests with JWT Bearer token.
+ *
+ * @returns {Promise<{ok: boolean, status: number, message?: string, donations: Array}>}
+ */
+async function fetchMyRequests() {
+  const token = resolveAuthToken();
+  if (!token || typeof token !== "string" || !token.trim()) {
+    return {
+      ok: false,
+      status: 401,
+      message: "Authentication required. Please sign in as an NGO.",
+      donations: []
+    };
+  }
+
+  try {
+    const baseUrl = resolveApiBaseUrl();
+    const response = await fetch(`${baseUrl}/donations/my-requests`, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+        "Authorization": `Bearer ${token.trim()}`
+      }
+    });
+
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (parseErr) {
+      data = null;
+    }
+
+    if (response.ok && Array.isArray(data)) {
+      const normalizedList = data
+        .filter(item => item && typeof item === "object")
+        .map(normalizeDonation);
+
+      return {
+        ok: true,
+        status: response.status,
+        donations: normalizedList
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: (data && data.message) ? data.message : "Failed to load your requests.",
+      donations: []
+    };
+  } catch (error) {
+    console.error("Error fetching NGO requests:", error.message || error);
+    return {
+      ok: false,
+      status: 0,
+      message: "Unable to connect to the server. Please make sure the backend is running.",
+      donations: []
+    };
+  }
+}
+
+/**
+ * Updates a donation's lifecycle status ('completed' or 'cancelled').
+ * Sends PATCH /api/donations/:id/status with JWT Bearer token.
+ *
+ * @param {string} id - MongoDB ObjectId string of the donation
+ * @param {string} status - Target status ('completed' or 'cancelled')
+ * @returns {Promise<{ok: boolean, status: number, message: string, donation?: Object}>}
+ */
+async function updateDonationStatusById(id, status) {
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!/^[0-9a-fA-F]{24}$/.test(cleanId)) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Only live server donations can be updated."
+    };
+  }
+
+  const cleanStatus = typeof status === "string" ? status.toLowerCase().trim() : "";
+  if (cleanStatus !== "completed" && cleanStatus !== "cancelled") {
+    return {
+      ok: false,
+      status: 400,
+      message: "Invalid status value. Supported updates: completed, cancelled."
+    };
+  }
+
+  const token = resolveAuthToken();
+  if (!token || typeof token !== "string" || !token.trim()) {
+    return {
+      ok: false,
+      status: 401,
+      message: "Authentication required. Please sign in again."
+    };
+  }
+
+  try {
+    const baseUrl = resolveApiBaseUrl();
+    const response = await fetch(`${baseUrl}/donations/${encodeURIComponent(cleanId)}/status`, {
+      method: "PATCH",
+      headers: {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token.trim()}`
+      },
+      body: JSON.stringify({ status: cleanStatus })
+    });
+
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (parseErr) {
+      data = null;
+    }
+
+    if (response.ok) {
+      const rawDonation = (data && data.donation) ? data.donation : data;
+      const normalizedItem = normalizeDonation(rawDonation);
+      upsertCachedDonation(normalizedItem);
+      return {
+        ok: true,
+        status: response.status,
+        message: (data && data.message) ? data.message : "Donation status updated successfully!",
+        donation: normalizedItem
+      };
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      message: (data && data.message) ? data.message : "Failed to update donation status."
+    };
+  } catch (error) {
+    console.error("Error updating donation status:", error.message || error);
+    return {
+      ok: false,
+      status: 0,
+      message: "Unable to connect to the server. Please make sure the backend is running."
+    };
   }
 }
 
@@ -314,11 +583,18 @@ if (typeof window !== "undefined") {
   window.normalizeDonation = normalizeDonation;
   window.fetchDonations = fetchDonations;
   window.fetchDonationById = fetchDonationById;
-} else if (typeof global !== "undefined") {
+  window.claimDonationById = claimDonationById;
+  window.fetchMyRequests = fetchMyRequests;
+  window.updateDonationStatusById = updateDonationStatusById;
+}
+if (typeof global !== "undefined") {
   global.getDonations = getDonations;
   global.saveDonations = saveDonations;
   global.addDonation = addDonation;
   global.normalizeDonation = normalizeDonation;
   global.fetchDonations = fetchDonations;
   global.fetchDonationById = fetchDonationById;
+  global.claimDonationById = claimDonationById;
+  global.fetchMyRequests = fetchMyRequests;
+  global.updateDonationStatusById = updateDonationStatusById;
 }
