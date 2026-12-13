@@ -47,12 +47,15 @@
       successLogoutBtn.addEventListener("click", handleLogout);
     }
 
-    // Check if user session already exists and redirect
+    // Check if valid authenticated session (user + token) exists and redirect; clear stale remnants otherwise
     if (typeof isLoggedIn === "function" && isLoggedIn()) {
       const user = getCurrentUser();
       if (user && user.role) {
         window.location.replace(user.role + "-dashboard.html");
+        return;
       }
+    } else if (typeof logoutUser === "function") {
+      logoutUser();
     }
   }
 
@@ -86,11 +89,16 @@
     hideError();
 
     const emailValue = loginEmail ? loginEmail.value.trim() : "";
-    const passwordValue = loginPassword ? loginPassword.value.trim() : "";
+    const passwordValue = loginPassword ? loginPassword.value : "";
 
-    // 1. Validation for empty inputs
-    if (emailValue === "" || passwordValue === "") {
+    // 1. Validation for empty or invalid inputs
+    if (emailValue === "" || passwordValue.trim() === "") {
       showError("Please fill out both email and password fields.");
+      return;
+    }
+
+    if (loginEmail && typeof loginEmail.checkValidity === "function" && !loginEmail.checkValidity()) {
+      showError("Please enter a valid email address.");
       return;
     }
 
@@ -134,10 +142,12 @@
       if (response.ok) {
         const allowedRoles = ["donor", "ngo", "admin"];
         const hasValidUser = Boolean(data && typeof data.user === "object" && data.user !== null);
+        const rawUserId = hasValidUser ? (data.user.id !== undefined && data.user.id !== null ? data.user.id : data.user._id) : null;
+        const hasValidUserId = typeof rawUserId === "string" && rawUserId.trim().length > 0;
         const hasValidToken = Boolean(data && typeof data.token === "string" && data.token.trim().length > 0);
         const hasValidRole = Boolean(hasValidUser && typeof data.user.role === "string" && allowedRoles.includes(data.user.role));
 
-        if (hasValidUser && hasValidToken && hasValidRole) {
+        if (hasValidUser && hasValidUserId && hasValidToken && hasValidRole) {
           // Save safe user info and JWT token to sessionStorage
           if (typeof saveCurrentUser === "function") {
             saveCurrentUser(data.user, data.token);

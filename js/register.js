@@ -56,12 +56,15 @@
       registerForm.addEventListener("submit", handleRegisterSubmit);
     }
 
-    // If an active session already exists, redirect to dashboard
+    // If an active authenticated session (user + token) already exists, redirect to dashboard; clear stale data otherwise
     if (typeof isLoggedIn === "function" && isLoggedIn()) {
       const user = typeof getCurrentUser === "function" ? getCurrentUser() : null;
       if (user && user.role) {
         window.location.replace(user.role + "-dashboard.html");
+        return;
       }
+    } else if (typeof logoutUser === "function") {
+      logoutUser();
     }
   }
 

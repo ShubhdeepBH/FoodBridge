@@ -15,22 +15,85 @@
     <script>
       (function () {
         const allowedRoles = ["donor", "ngo", "admin"];
-        const userJson = sessionStorage.getItem("currentUser");
-        if (!userJson) {
-          window.location.replace("login.html");
-          return;
-        }
-        try {
-          const user = JSON.parse(userJson);
-          if (!user || typeof user !== "object" || Array.isArray(user) || !allowedRoles.includes(user.role)) {
-            sessionStorage.removeItem("currentUser");
-            sessionStorage.removeItem("authToken");
-            window.location.replace("login.html");
-          }
-        } catch (err) {
+        const clearAndRedirect = () => {
           sessionStorage.removeItem("currentUser");
           sessionStorage.removeItem("authToken");
           window.location.replace("login.html");
+        };
+        const isValidJwtToken = (token) => {
+          if (typeof token !== "string") return false;
+          const trimmed = token.trim();
+          if (!trimmed) return false;
+          const parts = trimmed.split(".");
+          if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return false;
+          const decodeJsonObj = (seg) => {
+            if (!seg || !/^[A-Za-z0-9_-]+$/.test(seg)) return null;
+            const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+            if (b64.length % 4 === 1) return null;
+            const padded = b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), "=");
+            let text = null;
+            if (typeof atob === "function") {
+              text = atob(padded);
+            } else if (typeof Buffer !== "undefined") {
+              text = Buffer.from(padded, "base64").toString("utf8");
+            } else {
+              const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+              let bits = 0, val = 0, out = "";
+              for (let i = 0; i < b64.length; i += 1) {
+                const idx = chars.indexOf(b64[i]);
+                if (idx === -1) return null;
+                val = (val << 6) | idx;
+                bits += 6;
+                if (bits >= 8) {
+                  bits -= 8;
+                  out += String.fromCharCode((val >> bits) & 255);
+                }
+              }
+              text = out;
+            }
+            const obj = JSON.parse(text);
+            return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : null;
+          };
+          try {
+            const header = decodeJsonObj(parts[0]);
+            const payload = decodeJsonObj(parts[1]);
+            if (!header || !payload) return false;
+            if (!Object.prototype.hasOwnProperty.call(payload, "exp") || typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= 0) {
+              return false;
+            }
+            return Date.now() < payload.exp * 1000;
+          } catch (err) {
+            return false;
+          }
+        };
+
+        const userJson = sessionStorage.getItem("currentUser");
+        const authToken = sessionStorage.getItem("authToken");
+        if (
+          !userJson || typeof userJson !== "string" || !userJson.trim() ||
+          !isValidJwtToken(authToken)
+        ) {
+          clearAndRedirect();
+          return;
+        }
+
+        try {
+          const user = JSON.parse(userJson);
+          const rawId = user && typeof user === "object" && !Array.isArray(user) ? (user.id !== undefined && user.id !== null ? user.id : user._id) : null;
+          const hasValidId = typeof rawId === "string" && rawId.trim().length > 0;
+          if (
+            !user ||
+            typeof user !== "object" ||
+            Array.isArray(user) ||
+            !hasValidId ||
+            !Object.prototype.hasOwnProperty.call(user, "role") ||
+            typeof user.role !== "string" ||
+            !allowedRoles.includes(user.role)
+          ) {
+            clearAndRedirect();
+          }
+        } catch (err) {
+          clearAndRedirect();
         }
       })();
     </script>
@@ -98,7 +161,14 @@
           if (typeof getCurrentUser === "function") {
             const user = getCurrentUser();
             if (user && user.role) {
-              window.location.href = user.role === "donor" ? "donor-dashboard.html" : "available-donations.html";
+              const roleFallbackTargets = {
+                admin: "admin-dashboard.html",
+                donor: "donor-dashboard.html",
+                ngo: "available-donations.html"
+              };
+              window.location.href = Object.prototype.hasOwnProperty.call(roleFallbackTargets, user.role)
+                ? roleFallbackTargets[user.role]
+                : "available-donations.html";
               return;
             }
           }
@@ -179,7 +249,9 @@
           };
 
           const normalizedStatus = String(item.status || "available").toLowerCase().trim();
+          const isOfflineView = Boolean(feedback && feedback.isOfflineCache === true);
           window.currentRenderedDonationStatus = normalizedStatus;
+          window.currentRenderedDonationOffline = isOfflineView;
           const currentStatus = Object.prototype.hasOwnProperty.call(statusConfig, normalizedStatus)
             ? statusConfig[normalizedStatus]
             : { className: "status-chip--available", label: escapeHtml(item.status || "Available") };
@@ -196,6 +268,29 @@
           const isAdmin = userRole === "admin";
           const canManageStatus = isDonorOwner || isClaimingNgo || isAdmin;
 
+          const expiryDate = item.expiry ? new Date(item.expiry) : null;
+          const hasValidExpiry = Boolean(expiryDate && !Number.isNaN(expiryDate.getTime()));
+          const timeDiff = hasValidExpiry ? (expiryDate - new Date()) : -1;
+          const isExpired = !hasValidExpiry || timeDiff <= 0;
+          window.currentRenderedDonationExpired = isExpired;
+
+          let expiryLabel = "Expiring soon";
+          if (!hasValidExpiry) {
+            expiryLabel = "Expiry Unavailable";
+          } else if (timeDiff > 0) {
+            const hoursLeft = Math.floor(timeDiff / (1000 * 60 * 60));
+            if (hoursLeft > 24) {
+              expiryLabel = `Expires in ${Math.floor(hoursLeft / 24)} days`;
+            } else if (hoursLeft > 0) {
+              expiryLabel = `Expires in ${hoursLeft}h`;
+            } else {
+              const minsLeft = Math.floor(timeDiff / (1000 * 60));
+              expiryLabel = `Expires in ${minsLeft} mins`;
+            }
+          } else {
+            expiryLabel = "Expired";
+          }
+
           let actionBarHtml = `
             <button class="login-submit-btn" type="button" onclick="goBackToFeed()" style="margin: 0;">
               <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
@@ -203,12 +298,45 @@
             </button>
           `;
 
-          if (userRole === "ngo") {
-            if (normalizedStatus === "available") {
+          if (isOfflineView) {
+            const backTargets = {
+              admin: { href: "admin-dashboard.html", label: "Back to Admin Console" },
+              donor: { href: "donor-dashboard.html", label: "Back to Donor Dashboard" },
+              ngo: { href: "available-donations.html", label: "Back to Browse Feed" }
+            };
+            const targetInfo = Object.prototype.hasOwnProperty.call(backTargets, userRole)
+              ? backTargets[userRole]
+              : { href: "available-donations.html", label: "Back to Browse Feed" };
+            actionBarHtml = `
+              <div style="display: flex; flex-direction: column; gap: 8px; width: 100%;">
+                <div id="detailsOfflineReadOnlyNotice" role="status" style="font-size: 12px; font-weight: 600; color: var(--color-red-deep); text-align: center;">
+                  Offline Cache (Read-Only): Claim, complete, and cancel actions require a live backend connection.
+                </div>
+                <div style="display: flex; gap: var(--space-3); width: 100%;">
+                  <button class="login-submit-btn" id="detailsOfflineRetryBtn" type="button" style="margin: 0; flex: 1;">
+                    <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                    <span>Retry Live</span>
+                  </button>
+                  <button class="btn btn--secondary" type="button" onclick="window.location.href='${targetInfo.href}'" style="margin: 0; flex: 1; border-radius: 12px; height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); font-weight: 600;">
+                    <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+                    <span>${targetInfo.label}</span>
+                  </button>
+                </div>
+              </div>
+            `;
+          } else if (userRole === "ngo") {
+            if (normalizedStatus === "available" && !isExpired) {
               actionBarHtml = `
                 <button class="login-submit-btn" id="confirmRequestBtn" type="button" onclick="handleConfirmRequest()" style="margin: 0;">
                   <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
                   <span>Confirm Request</span>
+                </button>
+              `;
+            } else if (normalizedStatus === "available" && isExpired) {
+              actionBarHtml = `
+                <button class="login-submit-btn" id="confirmRequestBtn" type="button" disabled style="margin: 0; opacity: 0.6; cursor: not-allowed;">
+                  <span class="material-symbols-outlined" aria-hidden="true">schedule</span>
+                  <span>${hasValidExpiry ? 'Expired — Cannot Claim' : 'Unavailable (Invalid Expiry)'}</span>
                 </button>
               `;
             } else if (normalizedStatus === "requested" && isClaimingNgo) {
@@ -292,25 +420,6 @@
             </div>
           ` : "";
 
-          // Format relative time left
-          const expiryDate = item.expiry ? new Date(item.expiry) : null;
-          const timeDiff = expiryDate ? (expiryDate - new Date()) : -1;
-          let expiryLabel = "Expiring soon";
-
-          if (timeDiff > 0) {
-            const hoursLeft = Math.floor(timeDiff / (1000 * 60 * 60));
-            if (hoursLeft > 24) {
-              expiryLabel = `Expires in ${Math.floor(hoursLeft / 24)} days`;
-            } else if (hoursLeft > 0) {
-              expiryLabel = `Expires in ${hoursLeft}h`;
-            } else {
-              const minsLeft = Math.floor(timeDiff / (1000 * 60));
-              expiryLabel = `Expires in ${minsLeft} mins`;
-            }
-          } else {
-            expiryLabel = "Expired";
-          }
-
           detailsWrapper.innerHTML = `
             <!-- Large Image Header Section -->
             <section class="details-hero">
@@ -360,15 +469,12 @@
                     </div>
                     <div>
                       <h4 class="db-entity-card__name" style="font-size: 15px;">${escapeHtml(item.donorName || 'Anonymous Donor')}</h4>
-                      <p class="db-entity-card__email" style="font-size: 11px; font-weight: 700; color: var(--color-primary-deep); display: flex; align-items: center; gap: 2px;">
-                        <span class="material-symbols-outlined" style="font-size: 14px; font-variation-settings: 'FILL' 1;">star</span>
-                        <span>4.8 Rating • Verified Donor</span>
+                      <p class="db-entity-card__email" style="font-size: 11px; font-weight: 600; color: var(--color-text-muted); display: flex; align-items: center; gap: 4px;">
+                        <span class="material-symbols-outlined" style="font-size: 14px;" aria-hidden="true">storefront</span>
+                        <span>Food Donor</span>
                       </p>
                     </div>
                   </div>
-                  <button class="db-welcome-card__btn" type="button" onclick="alert('Donor contact details will be enabled upon claim confirmation.');" style="padding: 6px 14px; font-size: 12px; box-shadow: none; border-radius: 8px;">
-                    <span>Contact</span>
-                  </button>
                 </div>
 
                 <!-- Description -->
@@ -382,7 +488,7 @@
                   <h3 class="details-info-section__title">Pickup Location</h3>
                   <p class="details-info-section__body" style="font-weight: 600; color: var(--color-text); display: flex; align-items: center; gap: 4px;">
                     <span class="material-symbols-outlined" style="font-size: 18px; color: var(--color-primary);">location_on</span>
-                    <span>${escapeHtml(item.pickupLocation || '')}</span>
+                    <span>${escapeHtml(item.pickupLocation || (normalizedStatus === 'available' ? 'Exact pickup address shared after claim' : 'Pickup address restricted to donor and claiming NGO'))}</span>
                   </p>
                   
                   <!-- Static Map Placeholder -->
@@ -395,7 +501,7 @@
                     <span class="material-symbols-outlined" style="font-size: 18px; color: var(--color-text-muted);">info</span>
                     <span>Pickup Instructions</span>
                   </h3>
-                  <p class="details-info-section__body" style="margin-top: 6px; font-size: 14px;">${escapeHtml(item.pickupInstructions || 'No specific instructions provided.')}</p>
+                  <p class="details-info-section__body" style="margin-top: 6px; font-size: 14px;">${escapeHtml(item.pickupInstructions || (normalizedStatus === 'available' ? 'Exact pickup instructions are shared once your NGO claims this donation.' : 'Pickup instructions are visible only to the donor owner and claiming NGO.'))}</p>
                 </div>
               </section>
             </div>
@@ -423,8 +529,24 @@
             }
           }
 
+          if (isOfflineView) {
+            const offlineRetryBtn = document.getElementById("detailsOfflineRetryBtn");
+            if (offlineRetryBtn) {
+              offlineRetryBtn.addEventListener("click", () => {
+                loadDonationDetails((item && (item.id || item._id)) || donationId);
+              });
+            }
+          }
+
           if (feedback && feedback.message) {
             showDetailsFeedback(feedback.message, Boolean(feedback.isError));
+          } else if (userRole === "ngo" && normalizedStatus === "available" && isExpired) {
+            showDetailsFeedback(
+              hasValidExpiry
+                ? "This donation has expired and can no longer be claimed."
+                : "This donation does not have a valid future expiry date and cannot be claimed.",
+              true
+            );
           }
         }
 
@@ -448,10 +570,53 @@
         }
 
         /**
-         * Asynchronously loads and renders donation details.
-         * For legacy IDs, uses the cached record directly.
-         * For MongoDB ObjectIds, fetches fresh backend data when available,
-         * with graceful fallback to cached data if offline or network fails.
+         * Renders an explicit unavailable state with retry guidance and optional labeled offline cache.
+         */
+        function renderUnavailable(message, targetId, cachedFallback) {
+          const safeMsg = escapeHtml(message || "Unable to load live donation details. Please ensure the backend API is running and retry.");
+          detailsWrapper.innerHTML = `
+            <div class="db-container">
+              <div class="details-error-card" id="detailsUnavailableCard" role="alert">
+                <span class="material-symbols-outlined details-error-card__icon" aria-hidden="true">cloud_off</span>
+                <h2 class="db-section-title">Live Donation Details Unavailable</h2>
+                <p style="color: var(--color-text-muted); font-size: 15px;">${safeMsg}</p>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: var(--space-4);">
+                  <button class="btn btn--primary" id="detailsRetryBtn" type="button">
+                    <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+                    <span>Retry</span>
+                  </button>
+                  ${cachedFallback ? '<button class="db-item-card__action-btn" id="detailsViewCacheBtn" type="button" style="padding: 10px 14px;">View Cached Offline Details</button>' : ''}
+                  <button class="db-item-card__action-btn" onclick="goBackToFeed()" type="button" style="padding: 10px 14px;">
+                    <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+                    <span>Back to Browse Feed</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+
+          const retryBtn = document.getElementById("detailsRetryBtn");
+          if (retryBtn) {
+            retryBtn.addEventListener("click", () => {
+              loadDonationDetails(targetId);
+            });
+          }
+
+          const viewCacheBtn = document.getElementById("detailsViewCacheBtn");
+          if (viewCacheBtn && cachedFallback) {
+            viewCacheBtn.addEventListener("click", () => {
+              renderDonation(cachedFallback, {
+                message: "Offline Cache: Showing previously saved browser details (not live server data; read-only).",
+                isError: true,
+                isOfflineCache: true
+              });
+            });
+          }
+        }
+
+        /**
+         * Asynchronously loads and renders live donation details via fetchLiveDonationById().
+         * Never silently masks backend/network failures with seeded or stale cache data.
          */
         async function loadDonationDetails(id, feedback) {
           if (!id || typeof id !== "string") {
@@ -465,95 +630,84 @@
             return;
           }
 
-          const isMongoId = /^[0-9a-fA-F]{24}$/.test(cleanId);
+          detailsWrapper.innerHTML = `
+            <div class="db-container">
+              <div class="loading-state" style="padding: var(--space-8) 0; justify-content: center;">
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+                <span class="loading-state__dot"></span>
+              </div>
+            </div>
+          `;
 
-          // 1. For legacy demo IDs (e.g. don-001), load directly from cache without querying backend
-          if (!isMongoId) {
-            const cachedItem = (typeof fetchDonationById === "function")
-              ? await fetchDonationById(cleanId)
-              : ((typeof getDonations === "function") ? getDonations().find(d => (d.id && String(d.id) === cleanId) || (d._id && String(d._id) === cleanId)) : null);
-
-            if (cachedItem) {
-              renderDonation(cachedItem, feedback);
-            } else {
-              renderError("Listing not found. The listing may have expired, been claimed, or deleted.");
-            }
-            return;
-          }
-
-          // 2. For MongoDB ObjectIds, prefer fresh backend result when available
-          let freshItem = null;
-          let isNotFound = false;
-
+          let result = null;
           try {
-            const baseUrl = (typeof API_BASE_URL !== "undefined")
-              ? API_BASE_URL
-              : (typeof window !== "undefined" && window.API_BASE_URL)
-                ? window.API_BASE_URL
-                : "http://localhost:5000/api";
-
-            const response = await fetch(`${baseUrl}/donations/${encodeURIComponent(cleanId)}`, {
-              method: "GET",
-              headers: { "Accept": "application/json" }
-            });
-
-            if (response.ok) {
-              const data = await response.json();
-              if (data && typeof data === "object" && !Array.isArray(data)) {
-                freshItem = (typeof normalizeDonation === "function") ? normalizeDonation(data) : data;
-
-                // Synchronize fresh record into local cache
-                if (freshItem && typeof saveDonations === "function" && typeof getDonations === "function") {
-                  const currentList = getDonations();
-                  const existingIdx = currentList.findIndex(d => (d.id && String(d.id) === freshItem.id) || (d._id && String(d._id) === freshItem._id));
-                  if (existingIdx >= 0) {
-                    currentList[existingIdx] = freshItem;
-                  } else {
-                    currentList.push(freshItem);
-                  }
-                  saveDonations(currentList);
-                }
-              }
-            } else if (response.status === 404) {
-              isNotFound = true;
+            if (typeof fetchLiveDonationById === "function") {
+              result = await fetchLiveDonationById(cleanId);
+            } else {
+              renderUnavailable("Donation service helper is unavailable. Please refresh the page.", cleanId, null);
+              return;
             }
           } catch (netErr) {
-            console.error("Network error fetching live donation details. Falling back to cache:", netErr.message || netErr);
-          }
-
-          if (freshItem) {
-            renderDonation(freshItem, feedback);
+            console.error("Error fetching live donation details:", netErr);
+            renderUnavailable("Unable to connect to the backend server. Please make sure the Express API is running and retry.", cleanId, null);
             return;
           }
 
-          if (isNotFound) {
-            renderError("Listing not found. The listing may have expired, been claimed, or deleted.");
+          if (result && result.ok && result.donation) {
+            renderDonation(result.donation, feedback);
             return;
           }
 
-          // 3. Fallback to cached record if network failed or server was unreachable
-          const cachedFallback = (typeof fetchDonationById === "function")
-            ? await fetchDonationById(cleanId)
-            : ((typeof getDonations === "function") ? getDonations().find(d => (d.id && String(d.id) === cleanId) || (d._id && String(d._id) === cleanId)) : null);
-
-          if (cachedFallback) {
-            renderDonation(cachedFallback, feedback);
-          } else {
-            renderError("Listing not found or service is currently unavailable. Please check your connection and try refreshing.");
+          if (result && result.source === "not_found") {
+            renderError(result.message || "Listing not found. The listing may have expired, been claimed, or deleted.");
+            return;
           }
+
+          if (result && result.source === "invalid_id") {
+            if (result.hasCache && result.cachedDonation) {
+              renderUnavailable(
+                "This listing ID is a non-live/legacy ID. Live server data is unavailable; you can inspect the saved local copy below.",
+                cleanId,
+                result.cachedDonation
+              );
+            } else {
+              renderError("Listing not found or invalid donation ID.");
+            }
+            return;
+          }
+
+          renderUnavailable(
+            (result && result.message) || "Unable to connect to the backend server. Please ensure the API is running and retry.",
+            cleanId,
+            (result && result.hasCache) ? result.cachedDonation : null
+          );
         }
 
         /**
          * Claims the currently viewed donation via POST /api/donations/:id/claim.
          */
         async function handleConfirmRequest() {
+          if (window.currentRenderedDonationOffline) {
+            showDetailsFeedback("Offline cache is read-only. Reconnect to the live server to claim donations.", true);
+            return;
+          }
           const user = typeof getCurrentUser === "function" ? getCurrentUser() : null;
           if (!user || user.role !== "ngo") {
             showDetailsFeedback("Only NGO accounts can claim donations.", true);
             return;
           }
+          const authToken = typeof getAuthToken === "function" ? getAuthToken() : null;
+          if (!authToken || typeof authToken !== "string" || !authToken.trim()) {
+            showDetailsFeedback("Your session has expired or is invalid. Please sign in again as an NGO.", true);
+            return;
+          }
           if (window.currentRenderedDonationStatus && window.currentRenderedDonationStatus !== "available") {
             showDetailsFeedback("This donation is no longer available to claim.", true);
+            return;
+          }
+          if (window.currentRenderedDonationExpired) {
+            showDetailsFeedback("This donation has expired and can no longer be claimed.", true);
             return;
           }
           if (typeof claimDonationById !== "function") {
@@ -592,6 +746,10 @@
          * Updates the donation status ('completed' or 'cancelled') for authorized users.
          */
         async function handleStatusUpdate(targetStatus) {
+          if (window.currentRenderedDonationOffline) {
+            showDetailsFeedback("Offline cache is read-only. Reconnect to the live server to update donation status.", true);
+            return;
+          }
           if (typeof updateDonationStatusById !== "function") {
             showDetailsFeedback("Status update service is unavailable. Please refresh.", true);
             return;

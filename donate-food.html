@@ -15,26 +15,76 @@
     <script>
       (function () {
         const allowedRoles = ["donor", "ngo", "admin"];
-        const userJson = sessionStorage.getItem("currentUser");
-        if (!userJson) {
+        const clearAndRedirect = () => {
+          sessionStorage.removeItem("currentUser");
+          sessionStorage.removeItem("authToken");
           window.location.replace("login.html");
+        };
+        const isValidJwtToken = (token) => {
+          if (typeof token !== "string") return false;
+          const trimmed = token.trim();
+          if (!trimmed) return false;
+          const parts = trimmed.split(".");
+          if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return false;
+          const decodeJsonObj = (seg) => {
+            if (!seg || !/^[A-Za-z0-9_-]+$/.test(seg)) return null;
+            const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+            if (b64.length % 4 === 1) return null;
+            const padded = b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), "=");
+            let text = null;
+            if (typeof atob === "function") {
+              text = atob(padded);
+            } else if (typeof Buffer !== "undefined") {
+              text = Buffer.from(padded, "base64").toString("utf8");
+            } else {
+              const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+              let bits = 0, val = 0, out = "";
+              for (let i = 0; i < b64.length; i += 1) {
+                const idx = chars.indexOf(b64[i]);
+                if (idx === -1) return null;
+                val = (val << 6) | idx;
+                bits += 6;
+                if (bits >= 8) {
+                  bits -= 8;
+                  out += String.fromCharCode((val >> bits) & 255);
+                }
+              }
+              text = out;
+            }
+            const obj = JSON.parse(text);
+            return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : null;
+          };
+          try {
+            const header = decodeJsonObj(parts[0]);
+            const payload = decodeJsonObj(parts[1]);
+            if (!header || !payload) return false;
+            if (!Object.prototype.hasOwnProperty.call(payload, "exp") || typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= 0) {
+              return false;
+            }
+            return Date.now() < payload.exp * 1000;
+          } catch (err) {
+            return false;
+          }
+        };
+        const userJson = sessionStorage.getItem("currentUser");
+        const authToken = sessionStorage.getItem("authToken");
+        if (!userJson || typeof userJson !== "string" || !userJson.trim() || !isValidJwtToken(authToken)) {
+          clearAndRedirect();
           return;
         }
         try {
           const user = JSON.parse(userJson);
-          if (!user || typeof user !== "object" || Array.isArray(user) || !allowedRoles.includes(user.role)) {
-            sessionStorage.removeItem("currentUser");
-            sessionStorage.removeItem("authToken");
-            window.location.replace("login.html");
+          const rawId = user && typeof user === "object" && !Array.isArray(user) ? (user.id !== undefined && user.id !== null ? user.id : user._id) : null;
+          const hasValidId = typeof rawId === "string" && rawId.trim().length > 0;
+          if (!user || typeof user !== "object" || Array.isArray(user) || !hasValidId || !Object.prototype.hasOwnProperty.call(user, "role") || typeof user.role !== "string" || !allowedRoles.includes(user.role)) {
+            clearAndRedirect();
             return;
           }
           if (user.role !== "donor") {
             window.location.replace(user.role + "-dashboard.html");
           }
         } catch (err) {
-          sessionStorage.removeItem("currentUser");
-          sessionStorage.removeItem("authToken");
-          window.location.replace("login.html");
+          clearAndRedirect();
         }
       })();
     </script>
@@ -269,7 +319,7 @@
             if (expiryVal) {
               const now = new Date();
               const selectedDate = new Date(expiryVal);
-              if (selectedDate > now) {
+              if (!Number.isNaN(selectedDate.getTime()) && selectedDate > now) {
                 document.getElementById("error-foodExpiry").style.display = "none";
                 checkAllErrorsResolved();
               }
@@ -370,11 +420,13 @@
             document.getElementById("error-foodExpiry").style.display = "block";
             hasErrors = true;
           } else {
-            // Check that selected date is in the future
+            // Check that selected date is valid and strictly in the future
             const now = new Date();
             const selectedDate = new Date(expiry);
-            if (selectedDate <= now) {
-              document.getElementById("error-foodExpiry").textContent = "Expiry date and time must be in the future.";
+            if (Number.isNaN(selectedDate.getTime()) || selectedDate <= now) {
+              document.getElementById("error-foodExpiry").textContent = Number.isNaN(selectedDate.getTime())
+                ? "Please enter a valid expiry date and time."
+                : "Expiry date and time must be in the future.";
               document.getElementById("error-foodExpiry").style.display = "block";
               hasErrors = true;
             }
@@ -484,13 +536,15 @@
                   status: data.status
                 };
 
-                // Synchronize locally without failing if localStorage encounters errors
-                if (typeof addDonation === "function") {
-                  try {
+                // Synchronize locally without seeding demo data or failing on storage errors
+                try {
+                  if (typeof upsertCachedDonation === "function") {
+                    upsertCachedDonation(normalizedDonation);
+                  } else if (typeof addDonation === "function") {
                     addDonation(normalizedDonation);
-                  } catch (storageErr) {
-                    console.error("Warning: Could not save donation to localStorage:", storageErr);
                   }
+                } catch (storageErr) {
+                  console.error("Warning: Could not save donation to localStorage:", storageErr);
                 }
 
                 alert("Donation posted successfully!");

@@ -9,70 +9,6 @@
 (function () {
   "use strict";
 
-  // Mock database representing system state for fallback/demonstration
-  const demoDonations = [
-    {
-      id: "don-001",
-      donorId: "user-001", // Raj Hotel
-      donorName: "Raj Hotel",
-      title: "Artisanal Sourdough Loaves",
-      quantity: "12 Loaves",
-      quantityNum: 12,
-      category: "Bakery",
-      status: "available", // available, requested, completed
-      expiryText: "Expires in 4h",
-      imageUrl: "https://lh3.googleusercontent.com/aida-public/AB6AXuCVNkgcbe-ALJIpkCRcF5NNsbp79MmFwr4hfEUbotABmmsToYCjuNEGg_Q0SLG5uMpZcMkXHQlO7wCIJCUgjWNy6YdRLwQxzY4WlUz1Xp-t8iT1muB6aePCC-bCWvnYuzOy42FGh2KftjHLMyCHZG-aSVJCWPfIiceUxdVlp2CxX0svJHS5N7Nvcw99y5QNpZCadkBZqgoo-9fhr7JWQ1_c7rk4VQQSd9COLCe-ks1x_hZhUduGHu8z"
-    },
-    {
-      id: "don-002",
-      donorId: "user-001", // Raj Hotel
-      donorName: "Raj Hotel",
-      title: "Roasted Veg Salad Bowls",
-      quantity: "8 Portions",
-      quantityNum: 8,
-      category: "Produce",
-      status: "requested",
-      expiryText: "Expires in 8h",
-      imageUrl: "https://lh3.googleusercontent.com/aida-public/AB6AXuBNiUiykuXsDWXgA0rmHUugQlFRy5DSxspaTKHKggDsE65ABam6kX5Q2_ouIDeJwfzpTvLz-McmnmaFjzAqqizg1l2W5E0MboWEEJ8vofR4U9B9BwldRi1orYFgBpWLY4ULuC21OgTrY0nwhDIPH7Y-jLVltO25ZGzWHs3rKPOsfqqQKPf3Oe1WRFYD7MjQWj4ntlYSSF4qH773fxF3BDF_K_ahX-okz9iuuAjoY2SGqWdQG5X3-xDw"
-    },
-    {
-      id: "don-003",
-      donorId: "user-001", // Raj Hotel
-      donorName: "Raj Hotel",
-      title: "Paneer Butter Masala & Rice",
-      quantity: "25 Portions",
-      quantityNum: 25,
-      category: "Meals",
-      status: "completed",
-      expiryText: "Picked up yesterday",
-      imageUrl: "https://lh3.googleusercontent.com/aida-public/AB6AXuBMkpl4CwDdbtNNZSttASfdKrCsM3yX6ck5VMTIC-1RGVsjzMLpF3qRM-vWAvh6AHhoeXC3QQESI4hi28LJZgrJcHGgzaittwwsAenib6Sp6uaIPwatX1V89XabwKjzkksIDrE-9YdkvYsB7FHpDbrie_Y6yfQeqVRG-s1x-RUf9QA0f_avEQM2nk4Kpm7YskBO_9TkyiA6DE_tb30l5F7Wh7WQMyTVnedTJYGODvLMgQ0JEZOBmQ7K"
-    },
-    {
-      id: "don-004",
-      donorId: "other-donor",
-      donorName: "Gourmet Garden",
-      title: "Fresh Heirloom Tomatoes",
-      quantity: "15 kg",
-      quantityNum: 15,
-      category: "Produce",
-      status: "requested",
-      expiryText: "Expires in 45 mins",
-      imageUrl: "https://lh3.googleusercontent.com/aida-public/AB6AXuDgz3uiCzLkyxwySsvmbrCMID7IeYrfwxGE78svIS43jJl9tfnFYr4A22mReMQuTg6XIm_93NtxTy3U0necDK2F0ln_lRGF0vQiJ-PspvacBstWLiyOFo-fORW2AjiqM9Bt-eWc6AqRVgU1qG9RPoKK57VFFEFNq30rh0VWpKUVWo7w4I2ctdHyNxjAIgz9VoYIOXy8EDchv_VCol0D5Rwy3agSn9-DmzxRm4YcmQR5CFY0JXqddRTo"
-    },
-    {
-      id: "don-005",
-      donorId: "other-donor-2",
-      donorName: "Salad Spot",
-      title: "Fresh Fruit Salad Cups",
-      quantity: "10 Portions",
-      quantityNum: 10,
-      category: "Produce",
-      status: "requested",
-      expiryText: "Expires tomorrow 11 AM",
-      imageUrl: "https://lh3.googleusercontent.com/aida-public/AB6AXuA7GcB2jgsu7zxUNeN4xIWtvWp3KxwHno9-9P7ez28BE5NURfqCDqPIk_n3eNgezkGDw_vHEnqU7jrhsZdrToKPpJXVK9hGN8iwtBltPUZE_bnFL8E9zrsmc7RGkkYadvPTQy5-XbHfW9FCuDDb8sTig4dO_Bq60XybEKnKGuQCtWyuWYogyKGn5TLirKYQtqUayS4_eKKXsYRJhU4O6tK9B1DYM_K3k7H3kThhWlJGCY7NIVZ4QTte"
-    }
-  ];
-
   /**
    * Safely escapes HTML entities to prevent XSS injection.
    * @param {*} value
@@ -233,10 +169,119 @@
     }
   }
 
-  function showAdminError(message) {
+  function showDashboardError(message, iconName) {
+    const banner = document.getElementById("dashboardErrorBanner");
+    const iconEl = document.getElementById("dashboardErrorIcon");
+    const textEl = document.getElementById("dashboardErrorText");
+    if (iconEl) iconEl.textContent = iconName || "error";
+    if (textEl) textEl.textContent = message;
+    if (banner) banner.style.display = "flex";
+  }
+
+  function hideDashboardError() {
+    const banner = document.getElementById("dashboardErrorBanner");
+    if (banner) banner.style.display = "none";
+  }
+
+  function renderDashboardUnavailableState(isDonor, isNgo, currentUser, liveResult) {
+    const message = (liveResult && liveResult.message)
+      ? liveResult.message
+      : "Unable to connect to the backend server. Please make sure the Express API is running on port 5000 and click Retry.";
+    const hasCache = Boolean(liveResult && liveResult.hasCache && Array.isArray(liveResult.cachedDonations) && liveResult.cachedDonations.length > 0);
+    const cachedDonations = hasCache ? liveResult.cachedDonations : [];
+
+    showDashboardError(message, "cloud_off");
+
+    const retryBtn = document.getElementById("dashboardRetryBtn");
+    if (retryBtn && !retryBtn.dataset.boundDashboardRetry) {
+      retryBtn.dataset.boundDashboardRetry = "true";
+      retryBtn.addEventListener("click", function () {
+        initDashboard();
+      });
+    }
+
+    const unavailableHtml = `
+      <div class="empty-state" role="alert">
+        <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">cloud_off</span>
+        <h3 class="empty-state__title">Live Dashboard Data Unavailable</h3>
+        <p class="empty-state__body">${escapeHtml(message)}</p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: var(--space-3);">
+          <button type="button" class="btn btn--primary" id="dashboardFeedRetryBtn">Retry</button>
+          ${hasCache ? '<button type="button" class="db-item-card__action-btn" id="dashboardShowCacheBtn" style="padding: 10px 14px;">View Cached Offline Data</button>' : ''}
+        </div>
+      </div>
+    `;
+
+    if (isDonor) {
+      const statTotal = document.getElementById("statDonorTotal");
+      const statActive = document.getElementById("statDonorActive");
+      const statImpact = document.getElementById("statDonorImpact");
+      if (statTotal) statTotal.textContent = "—";
+      if (statActive) statActive.textContent = "—";
+      if (statImpact) statImpact.textContent = "—";
+
+      const activeDonationsList = document.getElementById("activeDonationsList");
+      if (activeDonationsList) {
+        activeDonationsList.innerHTML = unavailableHtml;
+      }
+    } else if (isNgo) {
+      const countMeals = document.getElementById("ngoMealsCount");
+      const countPeople = document.getElementById("ngoPeopleCount");
+      const countCo2 = document.getElementById("ngoCo2Count");
+      const countPickups = document.getElementById("ngoActivePickupsCount");
+      if (countMeals) countMeals.textContent = "—";
+      if (countPeople) countPeople.textContent = "—";
+      if (countCo2) countCo2.textContent = "—";
+      if (countPickups) countPickups.textContent = "—";
+
+      const urgentBanner = document.getElementById("ngoUrgentNoticeBanner");
+      if (urgentBanner) urgentBanner.style.display = "none";
+
+      const pickupsContainer = document.getElementById("ngoUpcomingPickups");
+      if (pickupsContainer) {
+        pickupsContainer.innerHTML = unavailableHtml;
+      }
+    }
+
+    const feedRetryBtn = document.getElementById("dashboardFeedRetryBtn");
+    if (feedRetryBtn) {
+      feedRetryBtn.addEventListener("click", function () {
+        initDashboard();
+      });
+    }
+
+    const showCacheBtn = document.getElementById("dashboardShowCacheBtn");
+    if (showCacheBtn && hasCache) {
+      showCacheBtn.addEventListener("click", function () {
+        showDashboardError("Offline Cache: Showing previously saved browser data (not live server data; read-only).", "offline_bolt");
+        if (isDonor) {
+          renderDonorDashboard(currentUser.id, cachedDonations, { isOfflineCache: true });
+        } else if (isNgo) {
+          renderNgoDashboard(cachedDonations, currentUser.id, { isOfflineCache: true });
+        }
+      });
+    }
+  }
+
+  function bindAdminRetryButton(btn) {
+    if (!btn || btn.dataset.boundAdminRetry) return;
+    btn.dataset.boundAdminRetry = "true";
+    btn.addEventListener("click", function () {
+      initDashboard();
+    });
+  }
+
+  function showAdminError(message, showRetry) {
     const banner = document.getElementById("adminErrorBanner");
     const textEl = document.getElementById("adminErrorText");
+    const retryBtn = document.getElementById("adminRetryBtn");
     if (textEl) textEl.textContent = message;
+    if (retryBtn) {
+      retryBtn.style.display = showRetry === false ? "none" : "inline-flex";
+      if (showRetry !== false) {
+        bindAdminRetryButton(retryBtn);
+      }
+    }
     if (banner) banner.style.display = "flex";
   }
 
@@ -245,16 +290,24 @@
     if (banner) banner.style.display = "none";
   }
 
-  function renderAdminFailureState(message) {
+  function renderAdminFailureState(message, allowRetry) {
+    const canRetry = allowRetry !== false;
+    const retryBtnMarkup = canRetry
+      ? '<div style="margin-top: var(--space-3);"><button type="button" class="btn btn--primary" id="adminTableRetryBtn">Retry</button></div>'
+      : "";
     const tableBody = document.getElementById("adminRecentTableBody");
     if (tableBody) {
       tableBody.innerHTML = `
         <tr>
           <td colspan="4" style="text-align: center; color: var(--color-red-deep); padding: var(--space-5);">
-            ${escapeHtml(message)}
+            <div>${escapeHtml(message)}</div>
+            ${retryBtnMarkup}
           </td>
         </tr>
       `;
+      if (canRetry) {
+        bindAdminRetryButton(document.getElementById("adminTableRetryBtn"));
+      }
     }
     const donorsList = document.getElementById("adminDonorsGrid");
     const ngosList = document.getElementById("adminNgosGrid");
@@ -315,10 +368,31 @@
     const isNgo = document.getElementById("ngoDashboardBody") !== null;
     const isAdmin = document.getElementById("adminDashboardBody") !== null;
 
-    if (typeof getCurrentUser === "function") {
-      const currentUser = getCurrentUser();
-      
-      if (currentUser) {
+    const expectedRole = isDonor ? "donor" : (isNgo ? "ngo" : (isAdmin ? "admin" : null));
+    let currentUser = null;
+    if (typeof requireAuthSession === "function") {
+      const session = requireAuthSession(expectedRole || undefined);
+      if (!session) return;
+      currentUser = session.user;
+    } else if (typeof getCurrentUser === "function") {
+      const candidateUser = getCurrentUser();
+      const candidateToken = typeof getAuthToken === "function"
+        ? getAuthToken()
+        : (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("authToken") : null);
+      const validToken = typeof candidateToken === "string" && candidateToken.trim().length > 0;
+      if (!candidateUser || !validToken) {
+        if (typeof logoutUser === "function") logoutUser();
+        window.location.replace("login.html");
+        return;
+      }
+      if (expectedRole && candidateUser.role !== expectedRole) {
+        window.location.replace(candidateUser.role + "-dashboard.html");
+        return;
+      }
+      currentUser = candidateUser;
+    }
+
+    if (currentUser) {
         // Set greetings
         const greetingElement = document.getElementById("userGreeting");
         if (greetingElement && currentUser.name) {
@@ -328,11 +402,12 @@
         if (isAdmin) {
           hideAdminError();
           bindAdminFilterButtons();
+          bindAdminRetryButton(document.getElementById("adminRetryBtn"));
 
           if (currentUser.role !== "admin") {
             const msg = "Access denied. Admin privileges required.";
-            showAdminError(msg);
-            renderAdminFailureState(msg);
+            showAdminError(msg, false);
+            renderAdminFailureState(msg, false);
             return;
           }
 
@@ -345,8 +420,8 @@
           const failedRes = !statsRes.ok ? statsRes : (!usersRes.ok ? usersRes : (!donationsRes.ok ? donationsRes : null));
           if (failedRes) {
             const errMsg = failedRes.message || "Failed to load admin oversight data.";
-            showAdminError(errMsg);
-            renderAdminFailureState(errMsg);
+            showAdminError(errMsg, true);
+            renderAdminFailureState(errMsg, true);
             return;
           }
 
@@ -362,28 +437,54 @@
           return;
         }
 
-        // Fetch fresh donations from backend API for Donor / NGO dashboards with cache fallback
-        let allDonations = [];
+        // Fetch fresh donations from backend API for Donor / NGO dashboards (fail explicitly if unreachable)
+        hideDashboardError();
+        const retryBtn = document.getElementById("dashboardRetryBtn");
+        if (retryBtn && !retryBtn.dataset.boundDashboardRetry) {
+          retryBtn.dataset.boundDashboardRetry = "true";
+          retryBtn.addEventListener("click", function () {
+            initDashboard();
+          });
+        }
+
+        let liveResult = null;
         try {
-          if (typeof fetchDonations === "function") {
-            const live = await fetchDonations();
-            allDonations = Array.isArray(live) ? live : [];
-          } else if (typeof getDonations === "function") {
-            allDonations = getDonations();
+          if (typeof fetchLiveDonations === "function") {
+            liveResult = await fetchLiveDonations();
           } else {
-            allDonations = demoDonations;
+            liveResult = {
+              ok: false,
+              status: 0,
+              message: "Donation data service is unavailable. Please refresh the page.",
+              donations: [],
+              hasCache: false,
+              cachedDonations: []
+            };
           }
         } catch (err) {
-          console.error("Dashboard error fetching live donations, falling back to cache:", err);
-          allDonations = (typeof getDonations === "function") ? getDonations() : demoDonations;
+          console.error("Dashboard error fetching live donations:", err);
+          liveResult = {
+            ok: false,
+            status: 0,
+            message: "Unable to connect to the backend server. Ensure the API server is running on port 5000 and click Retry.",
+            donations: [],
+            hasCache: false,
+            cachedDonations: []
+          };
         }
+
+        if (!liveResult || !liveResult.ok) {
+          renderDashboardUnavailableState(isDonor, isNgo, currentUser, liveResult);
+          return;
+        }
+
+        const allDonations = Array.isArray(liveResult.donations) ? liveResult.donations : [];
 
         if (isDonor) {
           renderDonorDashboard(currentUser.id, allDonations);
         } else if (isNgo) {
           renderNgoDashboard(allDonations, currentUser.id);
         }
-      }
     }
   }
 
@@ -391,12 +492,12 @@
    * Render statistics and listings feed for Donors
    * @param {string} donorId
    * @param {Array} [donationsList]
+   * @param {{ isOfflineCache?: boolean }} [options]
    */
-  function renderDonorDashboard(donorId, donationsList) {
-    // 1. Retrieve donations from provided list, localStorage, or fallback to demoDonations
-    const allDonations = Array.isArray(donationsList)
-      ? donationsList
-      : ((typeof getDonations === "function") ? getDonations() : demoDonations);
+  function renderDonorDashboard(donorId, donationsList, options) {
+    const isOfflineView = Boolean(options && options.isOfflineCache === true);
+    // 1. Use provided donations list (never silently invent mock demo listings)
+    const allDonations = Array.isArray(donationsList) ? donationsList : [];
 
     // Filter donations for current donor (matching donorId string or nested donor._id)
     const myDonations = allDonations.filter(function (don) {
@@ -412,32 +513,14 @@
       return don && (don.status === "available" || don.status === "requested");
     }).length;
 
-    // Sum up portions using reduce for completed actions to generate score
-    const completedList = myDonations.filter(function (don) {
-      return don && don.status === "completed";
-    });
-    const completedPortions = completedList.reduce(function (accumulator, currentItem) {
-      const portionNum = currentItem.quantityNum || parseInt(currentItem.quantity, 10) || 0;
-      return accumulator + portionNum;
-    }, 0);
-
-    const allPortions = myDonations.reduce(function (accumulator, currentItem) {
-      const portionNum = currentItem.quantityNum || parseInt(currentItem.quantity, 10) || 0;
-      return accumulator + portionNum;
-    }, 0);
-
-    const impactScore = completedPortions > 0
-      ? (completedPortions * 10)
-      : (allPortions > 0 ? (allPortions * 10) : 0);
-
-    // 3. Render statistics to DOM
+    // Impact metrics are not tracked by the current schema: render explicit "Not tracked" instead of a quantity heuristic.
     const statTotal = document.getElementById("statDonorTotal");
     const statActive = document.getElementById("statDonorActive");
     const statImpact = document.getElementById("statDonorImpact");
 
     if (statTotal) statTotal.textContent = totalCount;
     if (statActive) statActive.textContent = activeCount;
-    if (statImpact) statImpact.textContent = impactScore;
+    if (statImpact) statImpact.textContent = "Not tracked";
 
     // 4. Populate active list
     const activeDonationsList = document.getElementById("activeDonationsList");
@@ -496,16 +579,17 @@
               <div class="db-item-card__footer" style="flex-wrap: wrap; gap: 6px;">
                 <span class="status-chip ${statusBadgeClass}">${statusLabel}</span>
                 <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                  ${(isLiveMongo && item.status === "requested") ? `
+                  ${(!isOfflineView && isLiveMongo && item.status === "requested") ? `
                     <button type="button" class="db-item-card__action-btn btn-donor-complete" style="background: var(--color-primary-soft); color: var(--color-primary-deep);">
                       Complete
                     </button>
                   ` : ''}
-                  ${(isLiveMongo && (item.status === "available" || item.status === "requested")) ? `
+                  ${(!isOfflineView && isLiveMongo && (item.status === "available" || item.status === "requested")) ? `
                     <button type="button" class="db-item-card__action-btn btn-donor-cancel" style="background: var(--color-red-soft); color: var(--color-red-deep);">
                       Cancel
                     </button>
                   ` : ''}
+                  ${isOfflineView ? '<span class="db-item-card__meta" style="font-size: 11px; color: var(--color-red-deep); font-weight: 600;">Read-only (offline)</span>' : ''}
                   <button type="button" class="db-item-card__action-btn btn-donor-details">
                     Details
                     <span class="material-symbols-outlined">chevron_right</span>
@@ -551,42 +635,53 @@
    * Render statistics and available/claimed donations feed for NGOs
    * @param {Array} [donationsList]
    * @param {string} [ngoUserId]
+   * @param {{ isOfflineCache?: boolean }} [options]
    */
-  function renderNgoDashboard(donationsList, ngoUserId) {
-    // 1. Retrieve donations from provided list, localStorage, or fallback to demoDonations
-    const allDonations = Array.isArray(donationsList)
-      ? donationsList
-      : ((typeof getDonations === "function") ? getDonations() : demoDonations);
+  function renderNgoDashboard(donationsList, ngoUserId, options) {
+    const isOfflineView = Boolean(options && options.isOfflineCache === true);
+    // 1. Use provided donations list (never silently invent mock demo listings)
+    const allDonations = Array.isArray(donationsList) ? donationsList : [];
+
+    // Records belonging to the signed-in NGO
+    const myClaimedDonations = ngoUserId
+      ? allDonations.filter(function (don) {
+          if (!don) return false;
+          const cId = don.claimedById || (don.claimedBy && (don.claimedBy._id || don.claimedBy.id || don.claimedBy));
+          return Boolean(cId && String(cId) === String(ngoUserId));
+        })
+      : [];
+
+    // Active pickups are strictly 'requested' donations claimed by the signed-in NGO
+    const activePickupCount = myClaimedDonations.filter(function (don) {
+      return don && don.status === "requested";
+    }).length;
 
     // Show available donations plus requested items claimed by the current NGO (if ngoUserId provided)
     const availableList = allDonations.filter(function (don) {
       if (!don) return false;
       if (don.status === "available") return true;
       if (don.status === "requested") {
-        if (!ngoUserId) return true;
+        if (!ngoUserId) return false;
         const cId = don.claimedById || (don.claimedBy && (don.claimedBy._id || don.claimedBy.id || don.claimedBy));
         return Boolean(cId && String(cId) === String(ngoUserId));
       }
       return false;
     });
 
-    const activePickupCount = availableList.length;
-    const totalMealsReceived = 1245; // baseline representation (claiming history not yet in backend)
-    const co2SavedKg = 3.2; // in tons/kilo
-
-    // Render counts
+    // Impact metrics (meals, people served, CO2) are not tracked by the current schema:
+    // render explicit "Not tracked" instead of fabricated figures or conversion guesses.
     const countMeals = document.getElementById("ngoMealsCount");
     const countPeople = document.getElementById("ngoPeopleCount");
     const countCo2 = document.getElementById("ngoCo2Count");
     const countPickups = document.getElementById("ngoActivePickupsCount");
 
-    if (countMeals) countMeals.textContent = totalMealsReceived.toLocaleString();
-    if (countPeople) countPeople.textContent = "850";
-    if (countCo2) countCo2.textContent = co2SavedKg + "k";
-    if (countPickups) countPickups.textContent = activePickupCount;
+    if (countMeals) countMeals.textContent = "Not tracked";
+    if (countPeople) countPeople.textContent = "Not tracked";
+    if (countCo2) countCo2.textContent = "Not tracked";
+    if (countPickups) countPickups.textContent = String(activePickupCount);
 
     // Check for urgent banner in ngo-dashboard.html
-    const noticeBanner = document.querySelector(".db-notice-banner");
+    const noticeBanner = document.getElementById("ngoUrgentNoticeBanner");
     if (noticeBanner) {
       const now = new Date();
       const urgentCount = availableList.filter(function (don) {
@@ -625,8 +720,8 @@
           card.className = "db-item-card";
           card.style.cursor = "pointer";
 
-          // Determine dynamic expiry / pickup timing
-          const pickupTime = formatFriendlyExpiry(item, index === 0 ? "Pickup today by 8:30 PM" : "Pickup tomorrow by 11:00 AM");
+          // Determine dynamic expiry / pickup timing without inventing hardcoded times
+          const pickupTime = formatFriendlyExpiry(item, "Expiry not specified");
 
           const itemId = item.id || item._id;
           const isLiveMongo = Boolean(itemId && /^[0-9a-fA-F]{24}$/.test(String(itemId)));
@@ -656,13 +751,14 @@
               <div class="db-item-card__footer" style="flex-wrap: wrap; gap: 6px;">
                 <span class="status-chip ${statusClass}">${statusLabel}</span>
                 <div style="display: flex; gap: 6px; align-items: center;">
-                  ${(isLiveMongo && item.status === "requested" && isClaimedByMe) ? `
+                  ${(!isOfflineView && isLiveMongo && item.status === "requested" && isClaimedByMe) ? `
                     <button type="button" class="db-item-card__action-btn btn-ngo-complete" style="background: var(--color-primary-soft); color: var(--color-primary-deep);">
                       Mark Completed
                     </button>
                   ` : ''}
+                  ${isOfflineView ? '<span class="db-item-card__meta" style="font-size: 11px; color: var(--color-red-deep); font-weight: 600;">Read-only (offline)</span>' : ''}
                   <button type="button" class="db-item-card__action-btn btn-ngo-details">
-                    ${item.status === "available" ? "Claim / Details" : "Details"}
+                    ${isOfflineView ? "View Cached Details" : (item.status === "available" ? "Claim / Details" : "Details")}
                     <span class="material-symbols-outlined">chevron_right</span>
                   </button>
                 </div>

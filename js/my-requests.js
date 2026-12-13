@@ -10,6 +10,7 @@
 
   let allRequests = [];
   let selectedFilter = "all"; // all, requested, completed, cancelled
+  let requestsErrorMessage = null;
 
   /**
    * Safely escapes HTML entities to prevent XSS injection.
@@ -115,12 +116,36 @@
     }
   }
 
+  function renderRequestsError(message) {
+    const container = document.getElementById("myRequestsFeed");
+    if (!container) return;
+    container.innerHTML = `
+      <div class="empty-state" id="myRequestsErrorState" role="alert">
+        <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">cloud_off</span>
+        <h3 class="empty-state__title">Could Not Load Requests</h3>
+        <p class="empty-state__body">${escapeHtml(message || "Please make sure the backend server is running and try again.")}</p>
+        <button type="button" class="btn btn--primary" id="myRequestsRetryBtn" style="margin-top: var(--space-3);">Retry</button>
+      </div>
+    `;
+    const retryBtn = document.getElementById("myRequestsRetryBtn");
+    if (retryBtn) {
+      retryBtn.addEventListener("click", function () {
+        loadMyRequests(false);
+      });
+    }
+  }
+
   /**
    * Renders the filtered NGO requests list into #myRequestsFeed.
    */
   function renderRequests() {
     const container = document.getElementById("myRequestsFeed");
     if (!container) return;
+
+    if (requestsErrorMessage) {
+      renderRequestsError(requestsErrorMessage);
+      return;
+    }
 
     const statusConfig = {
       requested: { className: "status-chip--requested", label: "Requested" },
@@ -260,21 +285,25 @@
    * @param {boolean} [keepFeedback]
    */
   async function loadMyRequests(keepFeedback) {
+    requestsErrorMessage = null;
     if (!keepFeedback) {
       hideFeedback();
     }
 
     const container = document.getElementById("myRequestsFeed");
+    if (container) {
+      container.innerHTML = `
+        <div class="loading-state">
+          <span class="loading-state__dot"></span>
+          <span class="loading-state__dot"></span>
+          <span class="loading-state__dot"></span>
+        </div>
+      `;
+    }
+
     if (typeof fetchMyRequests !== "function") {
-      if (container) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">error</span>
-            <h3 class="empty-state__title">Service Unavailable</h3>
-            <p class="empty-state__body">Unable to initialize requests helper. Please refresh the page.</p>
-          </div>
-        `;
-      }
+      requestsErrorMessage = "Unable to initialize requests helper. Please refresh the page.";
+      renderRequestsError(requestsErrorMessage);
       return;
     }
 
@@ -284,20 +313,35 @@
       renderRequests();
     } else {
       allRequests = [];
-      showFeedback((result && result.message) || "Failed to load your requests.", true);
-      if (container) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">cloud_off</span>
-            <h3 class="empty-state__title">Could Not Load Requests</h3>
-            <p class="empty-state__body">${escapeHtml((result && result.message) || "Please make sure the backend server is running and try again.")}</p>
-          </div>
-        `;
-      }
+      requestsErrorMessage = (result && result.message) || "Failed to load your requests. Please make sure the backend server is running and click Retry.";
+      showFeedback(requestsErrorMessage, true);
+      renderRequestsError(requestsErrorMessage);
     }
   }
 
   function initMyRequests() {
+    if (typeof requireAuthSession === "function") {
+      if (!requireAuthSession("ngo")) return;
+    } else {
+      const currentUser = typeof getCurrentUser === "function" ? getCurrentUser() : null;
+      const authToken = typeof getAuthToken === "function"
+        ? getAuthToken()
+        : (typeof sessionStorage !== "undefined" ? sessionStorage.getItem("authToken") : null);
+      if (!currentUser || typeof authToken !== "string" || !authToken.trim()) {
+        if (typeof logoutUser === "function") logoutUser();
+        if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {
+          window.location.replace("login.html");
+        }
+        return;
+      }
+      if (currentUser.role !== "ngo") {
+        if (typeof window !== "undefined" && window.location && typeof window.location.replace === "function") {
+          window.location.replace(currentUser.role + "-dashboard.html");
+        }
+        return;
+      }
+    }
+
     const filterMap = {
       all: document.getElementById("btnFilterReqAll"),
       requested: document.getElementById("btnFilterReqRequested"),

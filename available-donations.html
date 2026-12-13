@@ -14,9 +14,73 @@
     <!-- Inline security redirection guard to prevent unauthenticated flashing -->
     <script>
       (function () {
-        const userJson = sessionStorage.getItem("currentUser");
-        if (!userJson) {
+        const allowedRoles = ["donor", "ngo", "admin"];
+        const clearAndRedirect = () => {
+          sessionStorage.removeItem("currentUser");
+          sessionStorage.removeItem("authToken");
           window.location.replace("login.html");
+        };
+        const isValidJwtToken = (token) => {
+          if (typeof token !== "string") return false;
+          const trimmed = token.trim();
+          if (!trimmed) return false;
+          const parts = trimmed.split(".");
+          if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) return false;
+          const decodeJsonObj = (seg) => {
+            if (!seg || !/^[A-Za-z0-9_-]+$/.test(seg)) return null;
+            const b64 = seg.replace(/-/g, "+").replace(/_/g, "/");
+            if (b64.length % 4 === 1) return null;
+            const padded = b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), "=");
+            let text = null;
+            if (typeof atob === "function") {
+              text = atob(padded);
+            } else if (typeof Buffer !== "undefined") {
+              text = Buffer.from(padded, "base64").toString("utf8");
+            } else {
+              const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+              let bits = 0, val = 0, out = "";
+              for (let i = 0; i < b64.length; i += 1) {
+                const idx = chars.indexOf(b64[i]);
+                if (idx === -1) return null;
+                val = (val << 6) | idx;
+                bits += 6;
+                if (bits >= 8) {
+                  bits -= 8;
+                  out += String.fromCharCode((val >> bits) & 255);
+                }
+              }
+              text = out;
+            }
+            const obj = JSON.parse(text);
+            return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : null;
+          };
+          try {
+            const header = decodeJsonObj(parts[0]);
+            const payload = decodeJsonObj(parts[1]);
+            if (!header || !payload) return false;
+            if (!Object.prototype.hasOwnProperty.call(payload, "exp") || typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= 0) {
+              return false;
+            }
+            return Date.now() < payload.exp * 1000;
+          } catch (err) {
+            return false;
+          }
+        };
+        const userJson = sessionStorage.getItem("currentUser");
+        const authToken = sessionStorage.getItem("authToken");
+        if (!userJson || typeof userJson !== "string" || !userJson.trim() || !isValidJwtToken(authToken)) {
+          clearAndRedirect();
+          return;
+        }
+        try {
+          const user = JSON.parse(userJson);
+          const rawId = user && typeof user === "object" && !Array.isArray(user) ? (user.id !== undefined && user.id !== null ? user.id : user._id) : null;
+          const hasValidId = typeof rawId === "string" && rawId.trim().length > 0;
+          if (!user || typeof user !== "object" || Array.isArray(user) || !hasValidId || !Object.prototype.hasOwnProperty.call(user, "role") || typeof user.role !== "string" || !allowedRoles.includes(user.role)) {
+            clearAndRedirect();
+          }
+        } catch (err) {
+          clearAndRedirect();
         }
       })();
     </script>
@@ -83,6 +147,15 @@
       <main class="stitch-main" style="padding-top: 0;">
         <div class="db-container">
           
+          <!-- API error / offline cache banner -->
+          <div class="db-notice-banner" id="catalogStatusBanner" role="alert" style="display: none; margin-top: var(--space-2); background: var(--color-red-soft); color: var(--color-red-deep); border-color: rgba(186, 26, 26, 0.2); justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="material-symbols-outlined" id="catalogStatusIcon" aria-hidden="true">error</span>
+              <span id="catalogStatusText"></span>
+            </div>
+            <button type="button" class="db-item-card__action-btn" id="catalogBannerRetryBtn">Retry</button>
+          </div>
+
           <!-- Upcoming urgent notice box -->
           <div class="db-notice-banner" id="urgentNoticeBanner" style="display: none; margin-top: var(--space-2);">
             <span class="material-symbols-outlined" aria-hidden="true">info</span>
@@ -143,6 +216,10 @@
       document.addEventListener("DOMContentLoaded", () => {
         const feedContainer = document.getElementById("availableDonationsFeed");
         const searchInput = document.getElementById("searchInput");
+        const statusBanner = document.getElementById("catalogStatusBanner");
+        const statusIcon = document.getElementById("catalogStatusIcon");
+        const statusText = document.getElementById("catalogStatusText");
+        const bannerRetryBtn = document.getElementById("catalogBannerRetryBtn");
         const urgentBanner = document.getElementById("urgentNoticeBanner");
         const urgentText = document.getElementById("urgentNoticeText");
         const ngoBottomNav = document.getElementById("ngoBottomNav");
@@ -157,7 +234,16 @@
 
         let selectedCategory = "all"; // bakery, produce, prepared, dairy, all
         let searchQuery = "";
-        let currentDonations = null;
+        let currentDonations = [];
+        let liveFetchError = null;
+        let cachedOfflineDonations = [];
+        let isOfflineCacheMode = false;
+
+        if (bannerRetryBtn) {
+          bannerRetryBtn.addEventListener("click", () => {
+            loadDonations();
+          });
+        }
 
         /**
          * Safely escapes HTML entities to prevent XSS injection.
@@ -207,18 +293,63 @@
           renderFeed();
         });
 
+        function showCatalogStatus(message, iconName) {
+          if (statusIcon) statusIcon.textContent = iconName || "error";
+          if (statusText) statusText.textContent = message;
+          if (statusBanner) statusBanner.style.display = "flex";
+        }
+
+        function hideCatalogStatus() {
+          if (statusBanner) statusBanner.style.display = "none";
+        }
+
+        function renderCatalogUnavailableState(message, cachedList) {
+          if (urgentBanner) urgentBanner.style.display = "none";
+          const safeMsg = escapeHtml(message || "Unable to load live donations from the server. Please make sure the backend API is running and retry.");
+          const availableCached = Array.isArray(cachedList)
+            ? cachedList.filter(don => don && don.status === "available")
+            : [];
+
+          feedContainer.innerHTML = `
+            <div class="empty-state" id="catalogErrorState" role="alert">
+              <span class="material-symbols-outlined empty-state__icon" aria-hidden="true">cloud_off</span>
+              <h3 class="empty-state__title">Live Donations Unavailable</h3>
+              <p class="empty-state__body">${safeMsg}</p>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: var(--space-3);">
+                <button type="button" class="btn btn--primary" id="catalogRetryBtn">Retry</button>
+                ${availableCached.length > 0 ? '<button type="button" class="db-item-card__action-btn" id="catalogViewCacheBtn" style="padding: 10px 14px;">View Cached Offline Listings</button>' : ''}
+              </div>
+            </div>
+          `;
+
+          const retryBtn = document.getElementById("catalogRetryBtn");
+          if (retryBtn) {
+            retryBtn.addEventListener("click", () => {
+              loadDonations();
+            });
+          }
+
+          const viewCacheBtn = document.getElementById("catalogViewCacheBtn");
+          if (viewCacheBtn && availableCached.length > 0) {
+            viewCacheBtn.addEventListener("click", () => {
+              isOfflineCacheMode = true;
+              currentDonations = cachedList;
+              showCatalogStatus("Offline Cache: Showing previously saved browser listings (not live server data).", "offline_bolt");
+              renderFeed();
+            });
+          }
+        }
+
         /**
          * Dynamic renderer
          */
         function renderFeed() {
-          let list;
-          if (Array.isArray(currentDonations)) {
-            list = [...currentDonations];
-          } else if (typeof getDonations === "function") {
-            list = getDonations();
-          } else {
-            list = [];
+          if (liveFetchError && !isOfflineCacheMode) {
+            renderCatalogUnavailableState(liveFetchError, cachedOfflineDonations);
+            return;
           }
+
+          let list = Array.isArray(currentDonations) ? [...currentDonations] : [];
 
           // 1. Only display available donations
           list = list.filter(don => don && don.status === "available");
@@ -228,16 +359,18 @@
             list = list.filter(don => don && don.category === selectedCategory);
           }
 
-          // 3. Filter by Search Query (Title, Category, or Location)
+          // 3. Filter by Search Query (Title, Category, Location, or displayed Donor)
           if (searchQuery) {
             list = list.filter((don) => {
               if (!don) return false;
               const title = (don.title || "").toLowerCase();
               const category = (don.category || "").toLowerCase();
               const location = (don.pickupLocation || "").toLowerCase();
+              const donorName = (don.donorName || "").toLowerCase();
               return title.includes(searchQuery) ||
                      category.includes(searchQuery) ||
-                     location.includes(searchQuery);
+                     location.includes(searchQuery) ||
+                     donorName.includes(searchQuery);
             });
           }
 
@@ -330,7 +463,7 @@
                 </p>
                 <p>
                   <span class="material-symbols-outlined" aria-hidden="true">location_on</span>
-                  ${escapeHtml(don.pickupLocation || '')}
+                  ${escapeHtml(don.pickupLocation || don.donorName || '')}
                 </p>
                 <div class="donation-card__footer">
                   <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -369,26 +502,44 @@
         }
 
         /**
-         * Asynchronously loads donations from the backend API using fetchDonations()
-         * with graceful fallback to cached donations.
+         * Asynchronously loads donations from the backend API using fetchLiveDonations()
+         * and explicitly reports errors instead of silently substituting fallback data.
          */
         async function loadDonations() {
+          liveFetchError = null;
+          isOfflineCacheMode = false;
+          cachedOfflineDonations = [];
+          hideCatalogStatus();
+          feedContainer.innerHTML = `
+            <div class="loading-state">
+              <span class="loading-state__dot"></span>
+              <span class="loading-state__dot"></span>
+              <span class="loading-state__dot"></span>
+            </div>
+          `;
+
           try {
-            if (typeof fetchDonations === "function") {
-              const data = await fetchDonations();
-              currentDonations = Array.isArray(data) ? data : [];
-            } else if (typeof getDonations === "function") {
-              currentDonations = getDonations();
+            if (typeof fetchLiveDonations === "function") {
+              const result = await fetchLiveDonations();
+              if (result && result.ok) {
+                currentDonations = Array.isArray(result.donations) ? result.donations : [];
+              } else {
+                liveFetchError = (result && result.message)
+                  ? result.message
+                  : "Unable to connect to the backend server. Please make sure it is running and click Retry.";
+                cachedOfflineDonations = (result && result.hasCache && Array.isArray(result.cachedDonations))
+                  ? result.cachedDonations
+                  : [];
+                showCatalogStatus(liveFetchError, "error");
+              }
             } else {
-              currentDonations = [];
+              liveFetchError = "Donation data helper is unavailable. Please refresh the page.";
+              showCatalogStatus(liveFetchError, "error");
             }
           } catch (error) {
-            console.error("Error fetching live donations. Falling back to cached data:", error);
-            if (typeof getDonations === "function") {
-              currentDonations = getDonations();
-            } else {
-              currentDonations = [];
-            }
+            console.error("Error fetching live donations:", error);
+            liveFetchError = "Unable to connect to the backend server. Please make sure it is running and click Retry.";
+            showCatalogStatus(liveFetchError, "error");
           }
 
           try {
