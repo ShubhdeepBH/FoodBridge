@@ -56,8 +56,8 @@ function LearnMore() {
               </div>
               <div className="learn-more-step">
                 <span className="step-badge">Step 2</span>
-                <h4>Instant Real-Time Notification</h4>
-                <p>The backend stores listings in MongoDB and notifies nearby verified NGOs immediately.</p>
+                <h4>Claim &amp; Lifecycle Notifications</h4>
+                <p>NGOs browse live listings in MongoDB and claim donations; claim, completion, and cancellation notifications update when dashboards load or refresh.</p>
               </div>
               <div className="learn-more-step">
                 <span className="step-badge">Step 3</span>
