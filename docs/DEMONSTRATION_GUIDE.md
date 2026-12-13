@@ -4,8 +4,8 @@ This guide provides both:
 1. A **live browser demonstration script** across all FoodBridge user roles and privacy/UI controls, and
 2. The **15 core automated Jest + Supertest API test walkthrough (`TC01`–`TC15`)** aligned with [`docs/TEST_CASES.md`](TEST_CASES.md).
 
-> **Important Verification & Database Caveat:**
-> Automated checks (`9` backend Jest suites / `50` tests with `mockDb` and `5` frontend Node built-in `node:test` suites / `31` tests) plus an earlier browser check ran **only against mocked/in-memory APIs** (alongside read-only static checks and a standalone read-only Atlas `MongoClient` ping with no Express startup or schema writes). **Full browser-to-backend workflows have not been manually verified against Express/MongoDB; actual live Express startup, runtime `/api/health` checks, Mongo-backed browser workflows, and end-to-end CRUD remain unverified until an isolated demo database is established.** On startup, [`connectDB()`](../server/config/db.js) uses Mongoose defaults (`autoCreate: true`, `autoIndex: true`), which can create collections and schema indexes on connection, and the currently configured Atlas `MONGODB_URI` does not specify an explicit isolated database path. **Do not start the live backend or proceed to database writes until a dedicated, explicitly isolated demo database is confirmed.**
+> **Important Verification & Database Safety Note:**
+> Both automated mocked suites (`9` backend Jest suites / `50` tests with `mockDb` and `5` frontend Node built-in `node:test` suites / `31` tests) **and** live end-to-end verification against the dedicated isolated `foodbridge_demo` Atlas database (`GET /api/health` returning `200 OK` / `"database": "connected"`, 12-step Donor → NGO → Admin browser walkthrough, unauthenticated redaction, and expired-claim `409` rejection) have passed. Keep `server/.env` pointed strictly at the isolated `foodbridge_demo` database, and set `NO_PROXY=localhost,127.0.0.1` in your PowerShell session if local loopback calls are intercepted by a machine HTTP proxy. Never expose credentials or run live writes against a non-demo database.
 
 ---
 

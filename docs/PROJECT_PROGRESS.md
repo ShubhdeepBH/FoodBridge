@@ -28,9 +28,14 @@
 
 ---
 
-## Explicitly BLOCKED Work Requiring Owner Action / Approval
-- **Live Integration Testing (`Phase 6`) — BLOCKED:**
-  1. `server/.env` configures a non-placeholder Atlas `mongodb+srv://` URI **without an explicit isolated database path** (`URI_HAS_EXPLICIT_DB_PATH=no`), and `connectDB()` runs Mongoose `autoCreate: true` / `autoIndex: true`. Per mandatory database-safety rules, Express was **not** started and zero database writes were performed.
-  2. Windows `HTTP_PROXY` / `HTTPS_PROXY` intercepts `localhost:5000` when `NO_PROXY` is unset (returns `403` / timeouts unless bypassed).
-  3. **Required before live E2E:** Owner configures `MONGODB_URI` in `server/.env` with an explicit isolated demo database name (e.g., `/foodbridge_demo`), sets `NO_PROXY=localhost,127.0.0.1` + browser proxy bypass, pre-provisions an admin account privately, and gives explicit approval to start Express and perform live demo writes.
-- **GitHub Remote Push:** Blocked by mandatory push-approval rule (and earlier Windows `SEC_E_UNTRUSTED_ROOT` TLS issue on `origin`).
+## Verified Live Integration Results (`foodbridge_demo` Atlas Database)
+
+- [x] **Isolated Demo DB Configuration (`server/.env`):** Confirmed `MONGODB_URI` targets `foodbridge_demo` with `foodbridge_demo_user`, alongside `PORT=5000`, `JWT_SECRET`, and `JWT_EXPIRES_IN=24h` (no credentials logged).
+- [x] **Live Health & Proxy Bypass:** With process-scoped `NO_PROXY=localhost,127.0.0.1`, Express started cleanly and `GET /api/health` returned `HTTP/1.1 200 OK` with `"database":"connected"`.
+- [x] **12-Step Browser E2E Walkthrough (`http://localhost:5500` -> `http://localhost:5000` -> `foodbridge_demo`):** Verified landing + React About Us, donor registration/login/create/cancel, NGO registration/login/search/pre-claim redaction/atomic claim unlock/completion, donor unread + mark-all-read notifications, and admin dashboard metrics/filter/detail back-routing with `0` console errors and `0` unexpected `4xx`/`5xx` network errors.
+- [x] **Live API Edge Checks & Demo Readiness:** Verified anonymous `GET /api/donations` redacts private fields, past-expiry claim returns `409`, and a fresh available demo listing (`Fresh Surplus Meal Boxes`) is present in `foodbridge_demo`. All temporary local server processes were stopped cleanly after verification.
+
+---
+
+## Remaining Manual / Optional Owner Items
+- **GitHub Remote Push:** Not executed (left local on `main`; backup branch `backup/pre-desktop-2026-12-12` and tag `foodbridge-stable-2026-12-12` remain intact; earlier Windows `SEC_E_UNTRUSTED_ROOT` TLS issue on `origin`).
