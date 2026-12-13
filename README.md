@@ -7,7 +7,8 @@ FoodBridge is a frontend-based surplus food rescue platform that connects food d
 
 
 \## Project Objectiven   
-
+ 
+ 
 
 
 The goal of FoodBridge is to provide a simple platform where:
