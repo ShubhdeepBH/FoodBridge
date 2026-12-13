@@ -50,7 +50,7 @@ const registerUser = async (req, res) => {
       });
     }
 
-    if (!password || typeof password !== "string") {
+    if (!password || typeof password !== "string" || !password.trim()) {
       return res.status(400).json({
         message: "Password is required"
       });

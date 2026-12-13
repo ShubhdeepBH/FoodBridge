@@ -18,6 +18,7 @@ if (process.env.NODE_ENV !== "test") {
 // 2. Import core dependencies
 const express = require("express");
 const cors = require("cors");
+const mongoose = require("mongoose");
 const connectDB = require("./config/db");
 const donationRoutes = require("./routes/donationRoutes");
 const authRoutes = require("./routes/authRoutes");
@@ -28,8 +29,45 @@ const notificationRoutes = require("./routes/notificationRoutes");
 const app = express();
 
 // 4. Global Middleware Configuration
-// CORS (Cross-Origin Resource Sharing): Allows frontend applications on different ports to communicate with this API
-app.use(cors());
+// CORS Allowlist: Permits configured frontend origins (or safe local-demo defaults) without credentials
+const DEFAULT_CORS_ORIGINS = [
+  "http://localhost:5500",
+  "http://127.0.0.1:5500",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173"
+];
+
+function getAllowedCorsOrigins() {
+  const configured = process.env.CORS_ORIGIN;
+  if (typeof configured === "string" && configured.trim()) {
+    const parsed = configured
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  }
+  return DEFAULT_CORS_ORIGINS;
+}
+
+app.use(
+  cors({
+    origin(requestOrigin, callback) {
+      if (!requestOrigin) {
+        return callback(null, true);
+      }
+      const allowedOrigins = getAllowedCorsOrigins();
+      return callback(null, allowedOrigins.includes(requestOrigin));
+    },
+    methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: false,
+    optionsSuccessStatus: 204
+  })
+);
 
 // Body Parsers: Built-in Express middleware to parse incoming request payloads
 app.use(express.json()); // Parses incoming requests with application/json bodies
@@ -52,12 +90,25 @@ app.get("/", (req, res) => {
   });
 });
 
-// Health check endpoint: Used to verify server uptime and connectivity
+// Health check endpoint: Reports real Mongoose connection state
 app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    status: "ok",
-    message: "FoodBridge API is running",
-    database: "connected",
+  const readyState = mongoose.connection ? mongoose.connection.readyState : 0;
+  const isConnected = readyState === 1;
+  const dbState = (mongoose.STATES && mongoose.STATES[readyState]) || "disconnected";
+
+  if (isConnected) {
+    return res.status(200).json({
+      status: "ok",
+      message: "FoodBridge API is running",
+      database: dbState,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  return res.status(503).json({
+    status: "degraded",
+    message: "FoodBridge API is running, but database is not connected",
+    database: dbState,
     timestamp: new Date().toISOString()
   });
 });
@@ -104,13 +155,31 @@ app.use((err, req, res, next) => {
 // 6. Connect Database & Start HTTP Server
 const PORT = process.env.PORT || 5000;
 
+let httpServer = null;
+
+const shutdownServer = async (signal) => {
+  console.log(`Received ${signal}. Closing FoodBridge server...`);
+  try {
+    if (httpServer && typeof httpServer.close === "function") {
+      await new Promise((resolve) => httpServer.close(() => resolve()));
+    }
+    if (mongoose.connection && mongoose.connection.readyState !== 0 && typeof mongoose.connection.close === "function") {
+      await mongoose.connection.close(false);
+    }
+    process.exit(0);
+  } catch (err) {
+    console.error("Error during server shutdown:", err && err.message ? err.message : err);
+    process.exit(1);
+  }
+};
+
 const startServer = async () => {
   try {
     // Establish connection to MongoDB Atlas before accepting HTTP requests
     await connectDB();
 
     // Start listening only after DB connection succeeds
-    app.listen(PORT, () => {
+    httpServer = app.listen(PORT, () => {
       console.log(`FoodBridge server running on port ${PORT}`);
       console.log(`Health check available at: http://localhost:${PORT}/api/health`);
     });
@@ -121,8 +190,11 @@ const startServer = async () => {
 };
 
 if (require.main === module) {
+  process.on("SIGINT", () => shutdownServer("SIGINT"));
+  process.on("SIGTERM", () => shutdownServer("SIGTERM"));
   startServer();
 }
 
 app.startServer = startServer;
+app.shutdownServer = shutdownServer;
 module.exports = app;

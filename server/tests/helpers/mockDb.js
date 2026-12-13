@@ -21,6 +21,19 @@ function matchesFilter(doc, filter = {}) {
   return Object.entries(filter).every(([key, expected]) => {
     if (expected === undefined) return true;
     const actual = doc[key];
+    if (
+      expected &&
+      typeof expected === "object" &&
+      !Array.isArray(expected) &&
+      !(expected instanceof Date) &&
+      Object.prototype.hasOwnProperty.call(expected, "$gt")
+    ) {
+      if (actual === null || actual === undefined) return false;
+      const actualDate = actual instanceof Date ? actual : new Date(actual);
+      const boundDate = expected.$gt instanceof Date ? expected.$gt : new Date(expected.$gt);
+      if (Number.isNaN(actualDate.getTime()) || Number.isNaN(boundDate.getTime())) return false;
+      return actualDate.getTime() > boundDate.getTime();
+    }
     if (expected === null) return actual === null || actual === undefined;
     if (actual === null || actual === undefined) return false;
     if (typeof expected === "boolean" || typeof expected === "number") {
@@ -85,7 +98,7 @@ function sortRecords(list, sortSpec = {}) {
   });
 }
 
-function createChainableQuery(initialRows, isSingle = false) {
+function createChainableQuery(initialRows, isSingle = false, rejectError = null) {
   const state = {
     selectSpec: null,
     sortSpec: null,
@@ -93,6 +106,9 @@ function createChainableQuery(initialRows, isSingle = false) {
   };
 
   function resolveRows() {
+    if (rejectError) {
+      throw rejectError;
+    }
     if (isSingle) {
       if (!initialRows) return null;
       let doc = { ...initialRows };
@@ -177,6 +193,13 @@ function installMongooseMocks() {
   };
 
   User.findById = (id) => {
+    if (id === null || id === undefined) {
+      return createChainableQuery(null, true);
+    }
+    if (!mongoose.isValidObjectId(id)) {
+      const castError = new mongoose.Error.CastError("ObjectId", id, "_id");
+      return createChainableQuery(null, true, castError);
+    }
     const found = store.users.find((u) => String(u._id) === String(id)) || null;
     return createChainableQuery(found, true);
   };
@@ -347,7 +370,7 @@ function seedDonation(overrides = {}) {
     title: overrides.title || "Surplus Bakery Pack",
     category: overrides.category || "bakery",
     quantity: overrides.quantity || "10 Boxes",
-    expiry: overrides.expiry || futureExpiry,
+    expiry: Object.prototype.hasOwnProperty.call(overrides, "expiry") ? overrides.expiry : futureExpiry,
     description: overrides.description || "Freshly baked bread boxes ready for pickup.",
     pickupLocation: overrides.pickupLocation || "45 Baker Street",
     pickupInstructions: overrides.pickupInstructions || "Ask at the front counter.",

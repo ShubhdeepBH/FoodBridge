@@ -11,6 +11,37 @@
  */
 
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
+
+const VALID_ROLES = ["donor", "ngo", "admin"];
+
+/**
+ * Extracts and validates the expected user payload from a decoded JWT.
+ * Rejects malformed or non-ObjectId IDs so downstream User.findById calls never throw CastError.
+ *
+ * @param {*} decoded
+ * @returns {{ id: string, role: string } | null}
+ */
+function extractVerifiedUserPayload(decoded) {
+  if (
+    !decoded ||
+    typeof decoded !== "object" ||
+    Array.isArray(decoded) ||
+    typeof decoded.id !== "string"
+  ) {
+    return null;
+  }
+
+  const trimmedId = decoded.id.trim();
+  if (!trimmedId || !mongoose.isObjectIdOrHexString(trimmedId) || !VALID_ROLES.includes(decoded.role)) {
+    return null;
+  }
+
+  return {
+    id: trimmedId,
+    role: decoded.role
+  };
+}
 
 /**
  * Middleware to authenticate incoming requests via JWT Bearer tokens.
@@ -49,26 +80,16 @@ const protect = (req, res, next) => {
   try {
     const decoded = jwt.verify(token, jwtSecret);
 
-    // Verify expected payload attributes, non-empty ID string, and allowed role
-    const validRoles = ["donor", "ngo", "admin"];
-    if (
-      !decoded ||
-      typeof decoded !== "object" ||
-      Array.isArray(decoded) ||
-      typeof decoded.id !== "string" ||
-      !decoded.id.trim() ||
-      !validRoles.includes(decoded.role)
-    ) {
+    // Verify expected payload attributes, valid Mongo ObjectId string, and allowed role
+    const userPayload = extractVerifiedUserPayload(decoded);
+    if (!userPayload) {
       return res.status(401).json({
         message: "Authentication failed. Invalid token payload"
       });
     }
 
     // Attach verified user data to request object for downstream controllers
-    req.user = {
-      id: decoded.id.trim(),
-      role: decoded.role
-    };
+    req.user = userPayload;
 
     next();
   } catch (error) {
@@ -103,7 +124,36 @@ const authorizeRoles = (...allowedRoles) => {
   };
 };
 
+/**
+ * Optional authentication middleware for public GET routes that enrich responses
+ * only when a valid JWT Bearer token is supplied. Never rejects missing/invalid tokens.
+ */
+const optionalProtect = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
+    req.user = null;
+    return next();
+  }
+
+  const token = authHeader.split(" ")[1];
+  const jwtSecret = process.env.JWT_SECRET;
+  if (!token || !token.trim() || !jwtSecret) {
+    req.user = null;
+    return next();
+  }
+
+  try {
+    const decoded = jwt.verify(token.trim(), jwtSecret);
+    req.user = extractVerifiedUserPayload(decoded);
+  } catch (error) {
+    req.user = null;
+  }
+
+  return next();
+};
+
 module.exports = {
   protect,
+  optionalProtect,
   authorizeRoles
 };

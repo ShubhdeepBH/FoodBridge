@@ -18,10 +18,10 @@ const {
   getMyRequests,
   updateDonationStatus
 } = require("../controllers/donationController");
-const { protect } = require("../middleware/authMiddleware");
+const { protect, optionalProtect } = require("../middleware/authMiddleware");
 
-// Route: GET /api/donations - Retrieve all donations (Public)
-router.get("/", getAllDonations);
+// Route: GET /api/donations - Retrieve donations (Public preview; private pickup/claim fields require authorization)
+router.get("/", optionalProtect, getAllDonations);
 
 // Route: GET /api/donations/my-requests - Retrieve NGO's claimed donations (Protected, NGO only)
 // Must be registered before /:id so 'my-requests' is not treated as an ObjectId param
@@ -36,7 +36,7 @@ router.post("/:id/claim", protect, claimDonation);
 // Route: PATCH /api/donations/:id/status - Update donation status (Protected: Donor owner, claiming NGO, or Admin)
 router.patch("/:id/status", protect, updateDonationStatus);
 
-// Route: GET /api/donations/:id - Retrieve a single donation by ID (Public)
-router.get("/:id", getDonationById);
+// Route: GET /api/donations/:id - Retrieve a single donation by ID (Public preview; private fields require authorization)
+router.get("/:id", optionalProtect, getDonationById);
 
 module.exports = router;

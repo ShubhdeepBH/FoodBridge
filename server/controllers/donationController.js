@@ -19,17 +19,81 @@ const User = require("../models/User");
 const { createDonationNotification } = require("./notificationController");
 
 /**
- * @desc    Get all donations
+ * Resolves the verified caller from MongoDB when optionalProtect attached req.user.
+ * @param {import('express').Request} req
+ * @returns {Promise<{id: string, role: string}|null>}
+ */
+async function resolveVerifiedCaller(req) {
+  if (!req.user || typeof req.user.id !== "string") {
+    return null;
+  }
+  const cleanId = req.user.id.trim();
+  if (!cleanId || !mongoose.isObjectIdOrHexString(cleanId)) {
+    return null;
+  }
+  const user = await User.findById(cleanId).select("_id role");
+  if (!user) {
+    return null;
+  }
+  return {
+    id: String(user._id),
+    role: user.role
+  };
+}
+
+/**
+ * Projects a donation record according to caller authorization so anonymous callers
+ * and unauthorized users never receive pickup instructions, exact addresses, or claimant identity.
+ *
+ * @param {Object} doc
+ * @param {{id: string, role: string}|null} caller
+ * @returns {Object}
+ */
+function serializeDonationForCaller(doc, caller) {
+  const raw = (doc && typeof doc.toObject === "function") ? doc.toObject() : { ...doc };
+
+  const isAdmin = Boolean(caller && caller.role === "admin");
+  const isDonorOwner = Boolean(caller && caller.role === "donor" && raw.donor && String(raw.donor) === caller.id);
+  const isClaimingNgo = Boolean(caller && caller.role === "ngo" && raw.claimedBy && String(raw.claimedBy) === caller.id);
+
+  if (isAdmin || isDonorOwner || isClaimingNgo) {
+    return raw;
+  }
+
+  const publicFields = {
+    _id: raw._id,
+    title: raw.title,
+    category: raw.category,
+    quantity: raw.quantity,
+    expiry: raw.expiry,
+    description: raw.description,
+    status: raw.status,
+    donorName: raw.donorName,
+    imageUrl: raw.imageUrl,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt
+  };
+  if (raw.id !== undefined) {
+    publicFields.id = raw.id;
+  }
+
+  return publicFields;
+}
+
+/**
+ * @desc    Get all donations (public summary for guests; scoped operational details for authorized users)
  * @route   GET /api/donations
  * @access  Public
  */
 const getAllDonations = async (req, res) => {
   try {
+    const caller = await resolveVerifiedCaller(req);
+
     // Retrieve all donations from MongoDB, sorted by newest first
     const donations = await Donation.find().sort({ createdAt: -1 });
+    const sanitized = donations.map((doc) => serializeDonationForCaller(doc, caller));
 
-    // Returns array of donations (empty array [] if none exist)
-    return res.status(200).json(donations);
+    return res.status(200).json(sanitized);
   } catch (error) {
     console.error("Error fetching donations:", error.message);
     return res.status(500).json({
@@ -39,7 +103,7 @@ const getAllDonations = async (req, res) => {
 };
 
 /**
- * @desc    Get a single donation by ID
+ * @desc    Get a single donation by ID (public preview for guests; full details only when authorized)
  * @route   GET /api/donations/:id
  * @access  Public
  */
@@ -54,6 +118,8 @@ const getDonationById = async (req, res) => {
       });
     }
 
+    const caller = await resolveVerifiedCaller(req);
+
     // Query database for matching document
     const donation = await Donation.findById(id);
 
@@ -64,8 +130,8 @@ const getDonationById = async (req, res) => {
       });
     }
 
-    // Return the found donation with HTTP 200
-    return res.status(200).json(donation);
+    // Return caller-scoped donation projection with HTTP 200
+    return res.status(200).json(serializeDonationForCaller(donation, caller));
   } catch (error) {
     console.error(`Error fetching donation ${req.params.id}:`, error.message);
     return res.status(500).json({
@@ -95,11 +161,17 @@ const createDonation = async (req, res) => {
       });
     }
 
-    // 3. User Existence Verification: Ensure authenticated user still exists in database
-    const user = await User.findById(req.user.id);
+    // 3. User Existence & Live Role Verification: Ensure authenticated user still exists and holds 'donor' role
+    const user = await User.findById(req.user.id).select("name role");
     if (!user) {
       return res.status(401).json({
         message: "User account not found. Authorization denied"
+      });
+    }
+
+    if (user.role !== "donor") {
+      return res.status(403).json({
+        message: "Access forbidden. Only donors can create donations"
       });
     }
 
@@ -196,30 +268,47 @@ const claimDonation = async (req, res) => {
       });
     }
 
-    // 4. Atomically transition donation from 'available' -> 'requested'
+    // 4. Atomically transition donation from 'available' -> 'requested' only when expiry is in the future
+    const now = new Date();
     const updatedDonation = await Donation.findOneAndUpdate(
-      { _id: id, status: "available" },
+      { _id: id, status: "available", expiry: { $gt: now } },
       {
         $set: {
           status: "requested",
           claimedBy: ngoUser._id,
           claimedByName: ngoUser.name,
-          claimedAt: new Date()
+          claimedAt: now
         }
       },
       { new: true, runValidators: true }
     );
 
-    // 5. Distinguish missing record (404) from already-claimed/unavailable record (409)
+    // 5. Distinguish missing record (404), non-available status (409), invalid expiry (400), and expired listing (409)
     if (!updatedDonation) {
-      const existing = await Donation.findById(id).select("status");
+      const existing = await Donation.findById(id).select("status expiry");
       if (!existing) {
         return res.status(404).json({
           message: "Donation not found"
         });
       }
+      if (existing.status !== "available") {
+        return res.status(409).json({
+          message: `Donation cannot be claimed because it is already ${existing.status}`
+        });
+      }
+      const expiryDate = existing.expiry ? new Date(existing.expiry) : null;
+      if (!expiryDate || Number.isNaN(expiryDate.getTime())) {
+        return res.status(400).json({
+          message: "Donation cannot be claimed because its expiry date is invalid"
+        });
+      }
+      if (expiryDate <= now) {
+        return res.status(409).json({
+          message: "Donation cannot be claimed because it has expired"
+        });
+      }
       return res.status(409).json({
-        message: `Donation cannot be claimed because it is already ${existing.status}`
+        message: "Donation could not be claimed. Please refresh and try again."
       });
     }
 
@@ -263,11 +352,17 @@ const getMyRequests = async (req, res) => {
       });
     }
 
-    // 2. Verify authenticated user still exists
+    // 2. Verify authenticated user still exists and holds 'ngo' role
     const ngoUser = await User.findById(req.user.id).select("_id role");
     if (!ngoUser) {
       return res.status(401).json({
         message: "User account not found. Authorization denied"
+      });
+    }
+
+    if (ngoUser.role !== "ngo") {
+      return res.status(403).json({
+        message: "Access forbidden. Only NGOs can view claimed requests"
       });
     }
 
