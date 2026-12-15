@@ -4,7 +4,11 @@ FoodBridge connects food donors (restaurants, hotels, bakeries, grocers) with NG
 
 ---
 
+
+
 ## Architecture Overview
+
+
 
 The repository contains three coordinated layers (there is no root `package.json`; the backend and React subprojects manage their own dependencies):
 
