@@ -4,17 +4,16 @@ This guide equips any team member to explain FoodBridge's architecture, design c
 
 ---
 
-## 1. Architecture Choice (Hybrid Multi-Page + REST API + Independent React)
+## 1. Architecture Choice (Hybrid Vanilla + Shared React + REST API)
 
-FoodBridge intentionally preserves a **three-layer modular architecture** without migrating the whole site to a Single Page Application:
+FoodBridge uses a pragmatic **hybrid modular architecture**, retaining static/edge-heavy pages in Vanilla JS while running stateful interactive views in React 18:
 
-1. **Main Frontend (`*.html`, `css/styles.css`, `js/*.js`):**
-   - Lightweight HTML5/CSS3/Vanilla JS pages using the browser `Fetch API` (`http://localhost:5000/api`) with `sessionStorage` (`currentUser`, `authToken`) and opt-in `localStorage` offline caching.
-   - Easy to inspect, debug, and explain without complex bundler/state abstractions.
+1. **Vanilla HTML5/CSS3/JS Pages (`index.html`, `donate-food.html`, `donation-details.html`, `admin-dashboard.html`):**
+   - Lightweight static/form/detail/admin views using the browser `Fetch API` (`http://localhost:5000/api`) with `sessionStorage` (`currentUser`, `authToken`) and opt-in `localStorage` offline caching.
 2. **Backend API (`server/` — Node.js, Express 5, Mongoose 9, MongoDB):**
    - Clean MVC/router separation: `routes/` → `middleware/` → `controllers/` → `models/`.
-3. **Standalone React About Us (`react-about/` — React 18 + Vite 6):**
-   - Demonstrates modern component composition (`FeatureCard` props) and `useState` interactive state (`LearnMore`) built via Vite (`base: './'`) into static `react-about/dist/index.html` linked from `index.html`.
+3. **Shared React 18 + Vite 6 Layer (`react-about/`):**
+   - Powers **About Us**, **Login**, **Registration**, **Donor Dashboard**, **NGO Dashboard**, **Available Donations**, and **My Requests** via shared Context (`AuthContext`), `ProtectedRoute`, `AppLayout`, `DonationCard`, `StatusBadge`, `NotificationPanel`, and `FeedbackState`, reusing [`js/auth.js`](../js/auth.js) and [`js/donations.js`](../js/donations.js).
 
 ---
 

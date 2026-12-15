@@ -14,8 +14,9 @@ The repository contains three coordinated layers (there is no root `package.json
    - `localStorage` (`foodbridge_donations`) is used strictly as an opt-in offline cache of previously fetched responses—never as silent sample fallback data. Sample donations are disabled by default and exposed only through explicit demo helpers (`getDemoSeedDonations()`, `seedDemoDonations()`, or `getDonations({ allowDemoSeed: true })`).
 2. **Backend REST API (`server/` — Node.js / Express v5 / Mongoose / MongoDB):**
    - Modular Express server ([`server/server.js`](server/server.js)) with Mongoose models ([`User`](server/models/User.js), [`Donation`](server/models/Donation.js), [`Notification`](server/models/Notification.js)), `bcrypt` password hashing, and JWT Bearer verification (`protect`, `optionalProtect`, `authorizeRoles`).
-3. **About Us Page (`react-about/` — React 18 + Vite 6):**
-   - Standalone informational React page (`base: './'` in [`react-about/vite.config.js`](react-about/vite.config.js)) with prebuilt static output in [`react-about/dist/index.html`](react-about/dist/index.html) linked from [`index.html`](index.html).
+3. **Shared React 18 + Vite 6 Frontend (`react-about/`):**
+   - Extends the original About Us Vite subproject (`base: './'`) into a shared React layer powering **Login** (`login.html`), **Registration** (`register.html`), **Donor Dashboard** (`donor-dashboard.html`), **NGO Dashboard** (`ngo-dashboard.html`), **Available Donations** (`available-donations.html`), **My Requests** (`my-requests.html`), and **About Us** (`react-about/dist/index.html`) via built assets in `react-about/dist/assets/foodbridge-react.{js,css}`.
+   - Uses React Context (`AuthContext`), `ProtectedRoute`, `AppLayout`, `DonationCard`, `StatusBadge`, `NotificationPanel`, `FeedbackState`, and `AuthFormLayout`, reusing [`js/auth.js`](js/auth.js) and [`js/donations.js`](js/donations.js) cleanly without duplicate business logic. **Landing Page** (`index.html`), **Donate Food** (`donate-food.html`), **Donation Details** (`donation-details.html`), and **Admin Dashboard** (`admin-dashboard.html`) remain Vanilla JS and interoperate seamlessly via `sessionStorage`, `localStorage`, and URL routes.
 
 ---
 
@@ -43,9 +44,9 @@ FoodBridge/
 │   ├── my-requests.js          # NGO request history controller
 │   ├── notifications.js        # Donor/NGO dashboard notifications panel controller
 │   └── register.js             # Registration form controller
-├── react-about/                # Standalone React + Vite About Us page
-│   ├── src/                    # App.jsx & components (Navbar, Hero, Mission, FeatureCard, LearnMore, Footer)
-│   ├── dist/                   # Prebuilt production bundle linked from index.html
+├── react-about/                # Shared React 18 + Vite 6 layer (About Us, Login, Register, Dashboards, Catalog, My Requests)
+│   ├── src/                    # App.jsx, context/, services/, utils/, pages/, components/
+│   ├── dist/                   # Prebuilt production bundle (index.html & foodbridge-react.{js,css})
 │   ├── package.json
 │   └── vite.config.js
 ├── server/                     # Express + Mongoose backend API
@@ -168,15 +169,16 @@ Both maintained test suites run strictly offline with zero database connections 
    - [`server/tests/backendHardening.test.js`](server/tests/backendHardening.test.js) (5 tests): live DB role re-checks (`createDonation`, `getMyRequests`), whitespace password rejection, validation/status transition boundaries, JSON `404` & malformed JSON `400`
    - **Isolation:** [`server/tests/setupEnv.js`](server/tests/setupEnv.js) deletes `MONGODB_URI` and [`server/tests/setup.js`](server/tests/setup.js) blocks `mongoose.connect`.
 
-2. **Frontend Automated Suites — 5 Suites / 31 Tests (Node built-in `node:test` + `node:vm`; no root `package.json` or root `npm test` script):**
+2. **Frontend Automated Suites — 6 Suites / 38 Tests (Node built-in `node:test` + `node:vm` + `esbuild` React harness; no root `package.json`):**
    ```bash
-   node --test tests/authGuards.test.js tests/availableDonations.test.js tests/dashboard.test.js tests/donations.test.js tests/workflowFlows.test.js
+   node --test tests/authGuards.test.js tests/availableDonations.test.js tests/dashboard.test.js tests/donations.test.js tests/workflowFlows.test.js tests/reactMigration.test.js
    ```
    - [`tests/authGuards.test.js`](tests/authGuards.test.js) (7 tests): [`js/auth.js`](js/auth.js) token/`user.id`/role matching, malformed/expired JWT rejection, `login.js`/`register.js` guards, all 7 inline HTML `<head>` guards, and runtime [`dashboard.js`](js/dashboard.js) (including `adminDashboardBody` redirect)/[`my-requests.js`](js/my-requests.js) guards
-   - [`tests/availableDonations.test.js`](tests/availableDonations.test.js) (1 test): catalog search matching displayed `donorName` when `pickupLocation` is omitted by server redaction
-   - [`tests/dashboard.test.js`](tests/dashboard.test.js) (8 tests): [`js/app.js`](js/app.js) sample-array removal & homepage cache redaction, `donor-dashboard.html` `"Not tracked"` metric, `admin-dashboard.html` error Retry action, `goBackToFeed()` admin routing, read-only offline cache views, and [`LearnMore.jsx`](react-about/src/components/LearnMore.jsx) copy
+   - [`tests/availableDonations.test.js`](tests/availableDonations.test.js) (1 test): React [`AvailableDonationsPage.jsx`](react-about/src/pages/AvailableDonationsPage.jsx) catalog search (`donorName` fallback without pickup leaks), category filtering, expiry sorting, error retry, and offline cache
+   - [`tests/dashboard.test.js`](tests/dashboard.test.js) (9 tests): [`js/app.js`](js/app.js) checks, React & legacy donor `"Not tracked"` metric, `admin-dashboard.html` error Retry action, `goBackToFeed()` admin routing, read-only offline cache views, and [`LearnMore.jsx`](react-about/src/components/LearnMore.jsx) copy
    - [`tests/donations.test.js`](tests/donations.test.js) (10 tests): normalization, no automatic `SEED_DONATIONS` injection, explicit demo helpers, live/error/`404` cache eviction, storage error resilience, cross-session cache privacy across logout/tab-close/user-switch, and mutation validation
-   - [`tests/workflowFlows.test.js`](tests/workflowFlows.test.js) (5 tests): [`js/notifications.js`](js/notifications.js) XSS-safe rendering/badges/actions, [`js/my-requests.js`](js/my-requests.js) filtering/completion/retry, [`donation-details.html`](donation-details.html) expired UI & pre-token claim guard, [`donate-food.html`](donate-food.html) date/field validation & submit, and [`login.js`](js/login.js)/[`register.js`](js/register.js) form submits
+   - [`tests/reactMigration.test.js`](tests/reactMigration.test.js) (6 tests): React `ProtectedRoute`, `LoginPage`, `RegisterPage`, `DonorDashboardPage`, `NgoDashboardPage`, `NotificationPanel`, `MyRequestsPage`, offline read-only cache, and `AboutPage` shared navigation
+   - [`tests/workflowFlows.test.js`](tests/workflowFlows.test.js) (5 tests): [`js/notifications.js`](js/notifications.js), [`js/my-requests.js`](js/my-requests.js), [`donation-details.html`](donation-details.html) expired UI & pre-token claim guard, [`donate-food.html`](donate-food.html) date/field validation & submit, and [`login.js`](js/login.js)/[`register.js`](js/register.js) form submits
 
 ---
 

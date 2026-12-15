@@ -99,106 +99,10 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="css/styles.css" />
-    <script defer src="js/auth.js"></script>
-    <script defer src="js/donations.js"></script>
-    <script defer src="js/my-requests.js"></script>
+    <link rel="stylesheet" href="react-about/dist/assets/foodbridge-react.css" />
+    <script type="module" src="react-about/dist/assets/foodbridge-react.js"></script>
   </head>
   <body id="myRequestsBody">
-    <div class="stitch-page">
-      <!-- Fixed Brand Header -->
-      <header class="stitch-header">
-        <div class="stitch-header__inner">
-          <div class="stitch-header__brand">
-            <button
-              class="details-hero__back-btn"
-              onclick="window.location.href='ngo-dashboard.html'"
-              type="button"
-              aria-label="Back to NGO Dashboard"
-              style="background: var(--color-surface-high); color: var(--color-text); margin-right: var(--space-2);"
-            >
-              <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
-            </button>
-            <span class="stitch-header__title" style="font-size: 20px;">My Requests</span>
-          </div>
-          <button
-            class="stitch-profile"
-            id="logoutBtn"
-            type="button"
-            aria-label="Logout"
-            title="Logout"
-            style="background: var(--color-red-deep); cursor: pointer; border: 0;"
-          >
-            <span class="material-symbols-outlined" aria-hidden="true">logout</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- Filter Tabs Bar -->
-      <div class="sticky-search-wrapper">
-        <div class="filter-chips-scroll" role="tablist" aria-label="Request Status Filters">
-          <button class="filter-pill filter-pill--active" id="btnFilterReqAll" type="button" role="tab" aria-selected="true">
-            <span>All</span>
-          </button>
-          <button class="filter-pill" id="btnFilterReqRequested" type="button" role="tab" aria-selected="false">
-            <span>Requested</span>
-          </button>
-          <button class="filter-pill" id="btnFilterReqCompleted" type="button" role="tab" aria-selected="false">
-            <span>Completed</span>
-          </button>
-          <button class="filter-pill" id="btnFilterReqCancelled" type="button" role="tab" aria-selected="false">
-            <span>Cancelled</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Main Feed -->
-      <main class="stitch-main" style="padding-top: 0;">
-        <div class="db-container">
-          <!-- Subtitle -->
-          <section style="margin-top: var(--space-2);">
-            <p style="margin: 0; color: var(--color-text-muted); font-size: 14px;">
-              Track donations claimed by your organization and mark completed pickups.
-            </p>
-          </section>
-
-          <!-- Feedback Banner -->
-          <div class="db-notice-banner" id="requestsFeedbackBanner" role="status" style="display: none;">
-            <span class="material-symbols-outlined" aria-hidden="true">info</span>
-            <span id="requestsFeedbackText"></span>
-          </div>
-
-          <!-- Requests List -->
-          <section class="db-list-feed" id="myRequestsFeed">
-            <div class="loading-state">
-              <span class="loading-state__dot"></span>
-              <span class="loading-state__dot"></span>
-              <span class="loading-state__dot"></span>
-            </div>
-          </section>
-        </div>
-
-        <div class="bottom-spacer" aria-hidden="true"></div>
-      </main>
-
-      <!-- Bottom Nav Bar -->
-      <nav class="stitch-bottom-nav" aria-label="Bottom navigation">
-        <a class="stitch-bottom-nav__item" href="index.html">
-          <span class="material-symbols-outlined" aria-hidden="true">home</span>
-          <span>Home</span>
-        </a>
-        <a class="stitch-bottom-nav__item" href="ngo-dashboard.html">
-          <span class="material-symbols-outlined" aria-hidden="true">dashboard</span>
-          <span>Dashboard</span>
-        </a>
-        <a class="stitch-bottom-nav__item" href="available-donations.html">
-          <span class="material-symbols-outlined" aria-hidden="true">volunteer_activism</span>
-          <span>Donate</span>
-        </a>
-        <a class="stitch-bottom-nav__item stitch-bottom-nav__item--active" href="my-requests.html" aria-current="page">
-          <span class="material-symbols-outlined" aria-hidden="true">handshake</span>
-          <span>Requests</span>
-        </a>
-      </nav>
-    </div>
+    <div id="root" data-page="my-requests"></div>
   </body>
 </html>

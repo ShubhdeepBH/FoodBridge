@@ -146,7 +146,7 @@
 }
 
 /* Reusable Buttons */
-.btn {
+.about-app .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -160,30 +160,30 @@
   text-decoration: none;
 }
 
-.btn-primary {
+.about-app .btn-primary {
   background: var(--primary);
   color: #ffffff;
   box-shadow: 0 4px 14px rgba(0, 107, 44, 0.25);
 }
 
-.btn-primary:hover {
+.about-app .btn-primary:hover {
   background: var(--primary-hover);
   transform: translateY(-2px);
   box-shadow: 0 6px 18px rgba(0, 107, 44, 0.35);
 }
 
-.btn-secondary {
+.about-app .btn-secondary {
   background: #ffffff;
   color: var(--text-main);
   border: 1px solid var(--border);
 }
 
-.btn-secondary:hover {
+.about-app .btn-secondary:hover {
   background: #f1f5f9;
   border-color: #cbd5e1;
 }
 
-.btn-icon {
+.about-app .btn-icon {
   font-size: 20px;
 }
 

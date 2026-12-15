@@ -15,11 +15,18 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
+const {
+  React,
+  createStorageMock,
+  loadReactModule,
+  makeSignedJwt,
+  renderReactApp
+} = require("./helpers/reactHarness");
+
 const REPO_ROOT = path.resolve(__dirname, "..");
 const APP_JS_SOURCE = fs.readFileSync(path.join(REPO_ROOT, "js", "app.js"), "utf8");
 const DASHBOARD_JS_SOURCE = fs.readFileSync(path.join(REPO_ROOT, "js", "dashboard.js"), "utf8");
 const ADMIN_HTML_SOURCE = fs.readFileSync(path.join(REPO_ROOT, "admin-dashboard.html"), "utf8");
-const DONOR_HTML_SOURCE = fs.readFileSync(path.join(REPO_ROOT, "donor-dashboard.html"), "utf8");
 const DETAILS_HTML_SOURCE = fs.readFileSync(path.join(REPO_ROOT, "donation-details.html"), "utf8");
 const LEARNMORE_JSX_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, "react-about", "src", "components", "LearnMore.jsx"),
@@ -119,10 +126,55 @@ describe("Frontend polish & dashboard regression checks", () => {
     assert.ok(!scrollContainer.innerHTML.includes("Fresh Baguettes"));
   });
 
-  it("donor dashboard marks Meals Provided as 'Not tracked' instead of computing quantity * 10", () => {
-    assert.ok(DONOR_HTML_SOURCE.includes('id="statDonorImpact"'));
-    assert.ok(DONOR_HTML_SOURCE.includes("Meals Provided (Impact Tracking Planned)"));
+  it("donor dashboard marks Meals Provided as 'Not tracked' instead of computing quantity * 10", async () => {
+    const donorUser = JSON.stringify({ id: "donor-1", name: "Raj Hotel", role: "donor" });
+    const jwt = makeSignedJwt({ id: "donor-1", role: "donor", exp: Math.floor(Date.now() / 1000) + 3600 });
 
+    const appMod = loadReactModule("react-about/src/App.jsx", {
+      rootDataPage: "donor-dashboard",
+      sessionStorage: createStorageMock({ currentUser: donorUser, authToken: jwt }),
+      localStorage: createStorageMock(),
+      fetch: async (url) => {
+        if (String(url).includes("/notifications")) {
+          return { ok: true, status: 200, json: async () => (String(url).includes("unread-count") ? { unreadCount: 0 } : []) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              _id: "65f100000000000000000001",
+              donorId: "donor-1",
+              title: "Bakery Trays",
+              quantity: "25 Boxes",
+              status: "completed",
+              expiry: new Date(Date.now() + 3600000).toISOString()
+            },
+            {
+              _id: "65f100000000000000000002",
+              donorId: "donor-1",
+              title: "Rice Bowls",
+              quantity: "10 Bowls",
+              status: "available",
+              expiry: new Date(Date.now() + 3600000).toISOString()
+            }
+          ]
+        };
+      }
+    });
+
+    const App = appMod.exports.default;
+    const harness = renderReactApp(() => React.createElement(App, { initialPage: "donor-dashboard" }));
+    await harness.flushAsync();
+
+    assert.equal(harness.getText(harness.getById("statDonorTotal")).trim(), "2");
+    assert.equal(harness.getText(harness.getById("statDonorActive")).trim(), "1");
+    assert.equal(harness.getText(harness.getById("statDonorImpact")).trim(), "Not tracked");
+    assert.ok(harness.getText().includes("Meals Provided (Impact Tracking Planned)"));
+    assert.ok(!harness.getText().includes("350"));
+  });
+
+  it("legacy donor dashboard renderer also reports Not tracked for compatibility", () => {
     const els = {
       statDonorTotal: makeElement("statDonorTotal"),
       statDonorActive: makeElement("statDonorActive"),

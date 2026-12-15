@@ -1,161 +1,182 @@
 /**
- * Persistent regression tests for available-donations.html catalog search & privacy-safe card rendering.
- * Uses Node's built-in test runner (node:test), assert/strict, and vm with mocked DOM.
+ * Persistent regression tests for React-migrated AvailableDonationsPage
+ * (react-about/src/pages/AvailableDonationsPage.jsx & DonationCard.jsx).
+ * Verifies catalog search (including donorName fallback when pickupLocation is redacted),
+ * category filtering, expiry sorting, explicit error retry, and read-only offline cache.
  * Run: node --test tests/availableDonations.test.js
  */
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
+const {
+  React,
+  createStorageMock,
+  loadReactModule,
+  makeSignedJwt,
+  renderReactApp
+} = require("./helpers/reactHarness");
 
-const REPO_ROOT = path.resolve(__dirname, "..");
-const CATALOG_HTML = fs.readFileSync(path.join(REPO_ROOT, "available-donations.html"), "utf8");
-const INLINE_SCRIPTS = [...CATALOG_HTML.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map(
-  (m) => m[1]
-);
+describe("React Catalog feed & search behavior (AvailableDonationsPage)", () => {
+  it("finds a privacy-redacted listing via displayed donorName without exposing pickup details, supports category filters and error retry", async () => {
+    const futureSoon = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const futureLater = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
+    const ngoUser = JSON.stringify({ id: "n1", name: "Hope NGO", role: "ngo" });
+    const jwt = makeSignedJwt({ id: "n1", role: "ngo", exp: Math.floor(Date.now() / 1000) + 3600 });
 
-function makeElement(id) {
-  const listeners = {};
-  const attrs = {};
-  let _innerHTML = "";
-  return {
-    id,
-    value: "",
-    textContent: "",
-    style: {},
-    children: [],
-    get innerHTML() {
-      return _innerHTML;
-    },
-    set innerHTML(val) {
-      _innerHTML = String(val);
-      this.children = [];
-    },
-    classList: { add() {}, remove() {} },
-    setAttribute(k, v) { attrs[k] = String(v); },
-    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-    appendChild(child) {
-      this.children.push(child);
-      return child;
-    },
-    addEventListener(evt, fn) {
-      (listeners[evt] = listeners[evt] || []).push(fn);
-    },
-    dispatchInput(val) {
-      this.value = val;
-      (listeners.input || []).forEach((fn) => fn({ target: this }));
-    },
-    querySelector() {
-      return { style: {} };
-    }
-  };
-}
-
-function loadCatalogContext(liveResponse) {
-  let domReadyHandler = null;
-  const elements = {
-    availableDonationsFeed: makeElement("availableDonationsFeed"),
-    searchInput: makeElement("searchInput"),
-    urgentNoticeBanner: makeElement("urgentNoticeBanner"),
-    urgentNoticeText: makeElement("urgentNoticeText"),
-    catalogStatusBanner: makeElement("catalogStatusBanner"),
-    catalogStatusIcon: makeElement("catalogStatusIcon"),
-    catalogStatusText: makeElement("catalogStatusText"),
-    catalogBannerRetryBtn: makeElement("catalogBannerRetryBtn"),
-    ngoBottomNav: makeElement("ngoBottomNav"),
-    btnFilterAll: makeElement("btnFilterAll"),
-    btnFilterBakery: makeElement("btnFilterBakery"),
-    btnFilterProduce: makeElement("btnFilterProduce"),
-    btnFilterPrepared: makeElement("btnFilterPrepared"),
-    btnFilterDairy: makeElement("btnFilterDairy")
-  };
-
-  const sandbox = {
-    window: { location: { href: "" } },
-    document: {
-      getElementById(id) {
-        return elements[id] || null;
-      },
-      createElement() {
-        return makeElement("card");
-      },
-      addEventListener(evt, fn) {
-        if (evt === "DOMContentLoaded") domReadyHandler = fn;
-      }
-    },
-    getCurrentUser: () => ({ id: "n1", name: "Hope NGO", role: "ngo" }),
-    fetchLiveDonations: async () => liveResponse,
-    Date,
-    Object,
-    Array,
-    String,
-    Number,
-    Boolean,
-    JSON,
-    URL,
-    Promise,
-    encodeURIComponent,
-    setTimeout,
-    console: { log() {}, warn() {}, error() {} }
-  };
-
-  const catalogScript = INLINE_SCRIPTS[1];
-  assert.ok(catalogScript, "available-donations.html must contain the inline catalog script");
-  vm.runInNewContext(catalogScript, sandbox);
-  assert.equal(typeof domReadyHandler, "function", "DOMContentLoaded handler must be registered");
-
-  return { elements, domReadyHandler };
-}
-
-describe("Catalog feed & search behavior (available-donations.html)", () => {
-  it("finds a privacy-redacted listing via its displayed donorName fallback without exposing pickup details", async () => {
-    const futureIso = new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString();
-    const { elements, domReadyHandler } = loadCatalogContext({
-      ok: true,
-      donations: [
-        {
-          id: "65f000000000000000000001",
-          title: "Assorted Bakery Loaves",
-          category: "bakery",
-          quantity: "12 Loaves",
-          description: "Fresh morning loaves.",
-          donorName: "Green Kitchen",
-          status: "available",
-          expiry: futureIso
-          // pickupLocation and pickupInstructions intentionally omitted by server privacy redaction
-        },
-        {
-          id: "65f000000000000000000002",
-          title: "Fresh Apples",
-          category: "produce",
-          quantity: "10 kg",
-          description: "Crisp seasonal apples.",
-          donorName: "Orchard Cooperative",
-          status: "available",
-          expiry: futureIso
+    let failFetch = false;
+    const mod = loadReactModule("react-about/src/pages/AvailableDonationsPage.jsx", {
+      rootDataPage: "available-donations",
+      sessionStorage: createStorageMock({ currentUser: ngoUser, authToken: jwt }),
+      localStorage: createStorageMock(),
+      fetch: async () => {
+        if (failFetch) {
+          throw new Error("network down");
         }
-      ]
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              _id: "65f000000000000000000002",
+              title: "Fresh Apples",
+              category: "produce",
+              quantity: "10 kg",
+              description: "Crisp seasonal apples.",
+              donorName: "Orchard Cooperative",
+              status: "available",
+              expiry: futureSoon
+            },
+            {
+              _id: "65f000000000000000000001",
+              title: "Assorted Bakery Loaves",
+              category: "bakery",
+              quantity: "12 Loaves",
+              description: "Fresh morning loaves.",
+              donorName: "Green Kitchen",
+              status: "available",
+              expiry: futureLater
+              // pickupLocation & pickupInstructions intentionally redacted
+            }
+          ]
+        };
+      }
     });
 
-    domReadyHandler();
-    await new Promise((r) => setTimeout(r, 25));
+    const { AuthProvider } = loadReactModule("react-about/src/context/AuthContext.jsx").exports;
+    // Use AuthProvider compiled in the same module graph via App.jsx for shared context
+    const appMod = loadReactModule("react-about/src/App.jsx", {
+      rootDataPage: "available-donations",
+      sessionStorage: createStorageMock({ currentUser: ngoUser, authToken: jwt }),
+      localStorage: createStorageMock(),
+      fetch: async (url) => {
+        if (failFetch) throw new Error("network down");
+        assert.ok(String(url).endsWith("/donations"));
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              _id: "65f000000000000000000002",
+              title: "Fresh Apples",
+              category: "produce",
+              quantity: "10 kg",
+              description: "Crisp seasonal apples.",
+              donorName: "Orchard Cooperative",
+              status: "available",
+              expiry: futureSoon
+            },
+            {
+              _id: "65f000000000000000000001",
+              title: "Assorted Bakery Loaves",
+              category: "bakery",
+              quantity: "12 Loaves",
+              description: "Fresh morning loaves.",
+              donorName: "Green Kitchen",
+              status: "available",
+              expiry: futureLater
+            }
+          ]
+        };
+      }
+    });
 
-    // Initial render shows both cards with donorName displayed and no pickup leakage
-    assert.equal(elements.availableDonationsFeed.children.length, 2);
-    assert.ok(elements.availableDonationsFeed.children[0].innerHTML.includes("Green Kitchen"));
-    assert.ok(!elements.availableDonationsFeed.children[0].innerHTML.includes("undefined"));
+    assert.ok(mod.exports.default);
+    assert.ok(AuthProvider);
 
-    // Searching by displayed donorName matches only the matching listing
-    elements.searchInput.dispatchInput("Green Kitchen");
-    assert.equal(elements.availableDonationsFeed.children.length, 1);
-    assert.ok(elements.availableDonationsFeed.children[0].innerHTML.includes("Assorted Bakery Loaves"));
-    assert.ok(!elements.availableDonationsFeed.innerHTML.includes("No Donations Found"));
+    const App = appMod.exports.default;
+    const harness = renderReactApp(() => React.createElement(App, { initialPage: "available-donations" }));
+    await harness.flushAsync();
 
-    // Clearing search restores both; unmatched query shows empty state
-    elements.searchInput.dispatchInput("Nonexistent Donor");
-    assert.equal(elements.availableDonationsFeed.children.length, 0);
-    assert.ok(elements.availableDonationsFeed.innerHTML.includes("No Donations Found"));
+    // Soonest expiry ("Fresh Apples", < 2h) sorts first & triggers urgent banner
+    const cards = harness.findAll((n) => n.type === "article" && n.props.className === "donation-card");
+    assert.equal(cards.length, 2);
+    assert.ok(harness.getText(cards[0]).includes("Fresh Apples"));
+    assert.ok(harness.getById("urgentNoticeBanner"));
+
+    const textAll = harness.getText();
+    assert.ok(textAll.includes("Green Kitchen"));
+    assert.ok(!textAll.includes("undefined"));
+
+    // Searching by displayed donorName matches only Assorted Bakery Loaves
+    await harness.changeInput(harness.getById("searchInput"), "Green Kitchen");
+    const searchedCards = harness.findAll((n) => n.type === "article" && n.props.className === "donation-card");
+    assert.equal(searchedCards.length, 1);
+    assert.ok(harness.getText(searchedCards[0]).includes("Assorted Bakery Loaves"));
+
+    // Category filter pill filters independently
+    await harness.changeInput(harness.getById("searchInput"), "");
+    await harness.clickNode(harness.getById("btnFilterProduce"));
+    const produceCards = harness.findAll((n) => n.type === "article" && n.props.className === "donation-card");
+    assert.equal(produceCards.length, 1);
+    assert.ok(harness.getText(produceCards[0]).includes("Fresh Apples"));
+
+    // Unmatched search shows empty state
+    await harness.changeInput(harness.getById("searchInput"), "Nonexistent Donor");
+    assert.ok(harness.getText().includes("No Donations Found"));
+
+    // Simulate network failure -> explicit error & opt-in offline cache + Retry recovery
+    failFetch = true;
+    await harness.clickNode(harness.getById("btnFilterAll"));
+    // Trigger retry by reloading offline state via direct failed initial load
+    const offlineAppMod = loadReactModule("react-about/src/App.jsx", {
+      rootDataPage: "available-donations",
+      sessionStorage: appMod.sessionStorage,
+      localStorage: appMod.localStorage,
+      fetch: async () => {
+        if (failFetch) throw new Error("network down");
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              _id: "65f000000000000000000001",
+              title: "Assorted Bakery Loaves",
+              category: "bakery",
+              quantity: "12 Loaves",
+              donorName: "Green Kitchen",
+              status: "available",
+              expiry: futureLater
+            }
+          ]
+        };
+      }
+    });
+    const OfflineApp = offlineAppMod.exports.default;
+    const offlineHarness = renderReactApp(() =>
+      React.createElement(OfflineApp, { initialPage: "available-donations" })
+    );
+    await offlineHarness.flushAsync();
+    assert.ok(offlineHarness.getById("catalogErrorState"));
+    assert.ok(offlineHarness.getText().includes("Live Donations Unavailable"));
+
+    // Opt in to cached offline listings cleanly
+    await offlineHarness.clickNode(offlineHarness.getById("catalogViewCacheBtn"));
+    assert.ok(offlineHarness.getText().includes("Offline Cache:"));
+
+    // Retry when API recovers restores live mode
+    failFetch = false;
+    await offlineHarness.clickNode(offlineHarness.getById("catalogBannerRetryBtn"));
+    assert.ok(offlineHarness.getText().includes("Assorted Bakery Loaves"));
+    assert.ok(!offlineHarness.getText().includes("Offline Cache:"));
   });
 });

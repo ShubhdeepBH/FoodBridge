@@ -227,8 +227,14 @@ function resolveApiBaseUrl() {
  */
 function resolveAuthToken() {
   try {
-    if (typeof getAuthToken === "function") {
-      return getAuthToken();
+    const authTokenFn =
+      typeof getAuthToken === "function"
+        ? getAuthToken
+        : (typeof window !== "undefined" && typeof window.getAuthToken === "function"
+            ? window.getAuthToken
+            : null);
+    if (authTokenFn) {
+      return authTokenFn();
     }
     if (typeof sessionStorage !== "undefined") {
       const token = sessionStorage.getItem("authToken");
@@ -291,8 +297,14 @@ function resolveActiveSessionScope() {
     }
 
     let user = null;
-    if (typeof getCurrentUser === "function") {
-      user = getCurrentUser();
+    const currentUserFn =
+      typeof getCurrentUser === "function"
+        ? getCurrentUser
+        : (typeof window !== "undefined" && typeof window.getCurrentUser === "function"
+            ? window.getCurrentUser
+            : null);
+    if (currentUserFn) {
+      user = currentUserFn();
     } else if (typeof sessionStorage !== "undefined") {
       const userJson = sessionStorage.getItem("currentUser");
       if (userJson && typeof userJson === "string" && userJson.trim()) {

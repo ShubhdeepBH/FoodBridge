@@ -1,14 +1,24 @@
 import React from 'react';
+import { getCurrentUser, isLoggedIn } from '../services/authService';
+import { getDashboardPageForRole, getPageHref, navigateToPage } from '../utils/navigation';
 
 /**
  * Navbar Component
  * Demonstrates: Functional component, JSX, semantic markup, and dynamic link generation.
  */
-function Navbar() {
-  // Returns to the main FoodBridge homepage (relative path from dist or dev port)
-  const homeUrl = typeof window !== 'undefined' && window.location.port === '5173'
-    ? 'http://localhost:5500/index.html'
-    : '../../index.html';
+function Navbar({ onNavigate }) {
+  const homeUrl = getPageHref('home');
+  const authenticated = isLoggedIn();
+  const user = authenticated ? getCurrentUser() : null;
+  const authTargetPage = user?.role ? getDashboardPageForRole(user.role) : 'login';
+  const authLabel = user?.role ? 'Dashboard' : 'Sign In';
+
+  const handleNav = (e, targetPage) => {
+    if (typeof onNavigate === 'function') {
+      e.preventDefault();
+      navigateToPage(targetPage, { onSpaNavigate: onNavigate });
+    }
+  };
 
   return (
     <header className="navbar">
@@ -21,13 +31,20 @@ function Navbar() {
           />
           <span className="navbar-title">FoodBridge</span>
         </div>
-        <nav className="navbar-nav">
-          <a href={homeUrl} className="nav-link">
+        <nav className="navbar-nav" aria-label="About page navigation">
+          <a href={homeUrl} className="nav-link" onClick={(e) => handleNav(e, 'home')}>
             <span className="material-symbols-outlined nav-icon">arrow_back</span>
             Home
           </a>
           <a href="#about" className="nav-link nav-link-active">
             About
+          </a>
+          <a
+            href={getPageHref(authTargetPage)}
+            className="nav-link"
+            onClick={(e) => handleNav(e, authTargetPage)}
+          >
+            {authLabel}
           </a>
         </nav>
       </div>
